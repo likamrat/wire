@@ -28,6 +28,7 @@ const WORKIQ_SETUP = /\bwork ?iq\b[^.?!]*\b(versions?|address(es)?|endpoints?|ur
 const SEARCH_ASKS = 10, SEARCH_RETRY_MS = 90000;
 
 const CHOOSE = "Ask which one with ask_user: `opening`, then each choice's `label` with its link (`evidenceUrl`) on its own line, and the labels as options. Say nothing else about any request, and never pick one yourself. Then call wire_get_interaction with the chosen one's `next`, exactly as given. If you can't ask, that question is your whole reply.";
+const ONLY_OPENING = "Post `opening` as your reply, as written, and stop. Say nothing else about any request.";
 export class WireToolError extends Error {
     constructor(code, message) { super(message); this.code = code; }
 }
@@ -2360,20 +2361,24 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
 
     // The one visible request asked, or with a Work IQ call started, at the time a person gave. Several are offered, newest first, ten at a time, and none is picked.
     // Each counts once. When a call ended, another message was sent or WIRE saved the request is never its time.
-    function requestAt(snapshot, { at, asked: about, include }) {
-        const time = timeAsked(at, snapshot.context.timeZone);
-        if (!time) return null;
+    function requestAt(snapshot, { at, asked: about, include, interactionId, record, latest, previousOf }) {
+        const time = interactionId || record || latest || previousOf ? { tell: "Nothing was read. Call wire_get_interaction again, either with `at` alone, for a time the person just gave, or with only the reference of a request they already chose. Keep `about` and `include`." } : timeAsked(at, snapshot.context.timeZone, now());
+        if (time.ask || time.tell) return { question: { responseType: "clarification", reply: time.tell ?? ONLY_OPENING, ...(time.ask && { opening: time.ask }) } };
         const { scenarios = [], analytics } = snapshot.data, hidden = hiddenIds(snapshot.data), rows = Map.groupBy(analytics?.calls ?? [], row => row.scenarioId);
         const matches = scenarios.filter(item => rows.has(item.scenarioId) && !hidden.has(item.scenarioId)).map(scenario => {
-            const visible = visibleMessages(snapshot.data, scenario)(scenario.userPrompt), asked = visible && Number.isFinite(Date.parse(scenario.userPrompt?.sourceTimestamp)) ? scenario.userPrompt.sourceTimestamp : null;
-            const calls = rows.get(scenario.scenarioId).toSorted((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""))), matching = calls.filter(row => time.includes(row.startedAt)), prompt = time.includes(asked) ? asked : null;
-            return { scenario, asked, prompt, started: matching.map(row => row.startedAt), when: Date.parse(prompt ?? matching[0]?.startedAt), tells: choiceOf(scenario, visible, prompt ? calls : matching) };
+            const visible = visibleMessages(snapshot.data, scenario)(scenario.userPrompt), asked = visible && eventTime(scenario.userPrompt?.sourceTimestamp) || null;
+            const calls = rows.get(scenario.scenarioId).toSorted((a, b) => (eventTime(a.startedAt) || 0) - (eventTime(b.startedAt) || 0)), matching = calls.filter(row => time.includes(eventTime(row.startedAt))), prompt = time.includes(asked) ? asked : null;
+            return { scenario, asked, prompt, started: matching.map(row => eventTime(row.startedAt)), when: prompt ?? eventTime(matching[0]?.startedAt), tells: choiceOf(scenario, visible, prompt ? calls : matching) };
         }).filter(match => match.when).sort((a, b) => b.when - a.when || (a.scenario.scenarioId < b.scenario.scenarioId ? -1 : 1));
         const many = matches.length, list = createHash("sha256").update(JSON.stringify(matches.map(match => match.scenario.scenarioId))).digest("hex").slice(0, 12), from = (time.page - 1) * 10, shown = matches.slice(from, from + 10);
-        const topics = { ...(about?.length && { about }), ...(include && { include }) }, question = (opening, choices) => ({ question: { responseType: "clarification", reply: choices ? CHOOSE : "Post `opening` as your reply, as written, and stop. Say nothing else about any request.", opening, ...(choices && { choices }) } });
+        const topics = { ...(about?.length && { about }), ...(include && { include }) }, question = (opening, choices) => ({ question: { responseType: "clarification", reply: choices ? CHOOSE : ONLY_OPENING, opening, ...(choices && { choices }) } });
         // A page goes on with the list it came from or not at all: a request saved or hidden since would be missed, or another one taken for it.
         if (time.list && (time.list !== list || !from || !shown.length)) return question(time.stale, [{ label: "Start again", next: { at: time.first, ...topics } }]);
-        if (many === 1) return { scenario: matches[0].scenario, foundBy: time.found(matches[0]) };
+        if (many === 1) {
+            // A saved time WIRE can't place isn't shown as when this was asked.
+            const { scenario, asked } = matches[0], shown = asked ? scenario : { ...scenario, userPrompt: scenario.userPrompt && { ...scenario.userPrompt, sourceTimestamp: null } };
+            return { snapshot: { ...snapshot, data: { ...snapshot.data, scenarios: scenarios.map(item => item === scenario ? shown : item) } }, scenario: shown, foundBy: time.found(matches[0]) };
+        }
         if (!many) return question(time.none);
         return question(time.several(many, from + 1, from + shown.length), [
             ...shown.map((match, index) => ({ label: `${from + index + 1}. ${time.choice(match)} · ${match.tells}`, evidenceUrl: evidenceUrl(snapshot.origin, match.scenario), next: { record: match.scenario.interactionBookmark, ...topics } })),
@@ -2638,7 +2643,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
 
         async getInteraction(input, callId) {
             const { interactionId, record, latest, previousOf, inChat, at, workIqAsked, experimentAsked, effortAsked, tokensAsked } = input;
-            const snapshot = await read(), timed = at && requestAt(snapshot, input);
+            const recorded = await read(), timed = at === undefined ? null : requestAt(recorded, input), snapshot = timed?.snapshot ?? recorded;
             if (timed?.question) return timed.question;
             const all = snapshot.data.analytics?.calls ?? [];
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".

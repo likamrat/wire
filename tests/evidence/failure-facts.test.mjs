@@ -258,7 +258,7 @@ function inventedChat() {
     return { events, add, read: async ({ cursor = "0" }) => { const from = Number(cursor), page = events.slice(from, from + 3); return { events: page, cursor: String(from + page.length), hasMore: from + page.length < events.length, cursorStatus: "ok" }; } };
 }
 // Each request is its calls; `record` on them changes the record they're kept in.
-async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US", { record = {}, status = {}, chat = inventedChat(), hidden = false, timeZone = "UTC", found = [] } = {}) {
+async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US", { record = {}, status = {}, chat = inventedChat(), hidden = false, timeZone = "UTC", found = [], clock = { now: "2026-12-21T03:00:00Z" } } = {}) {
     const recordOf = (calls, index) => ({ ...fixture(`request-${index}`), ...record, sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls, ...calls.record }), records = requests.map(recordOf);
     const { context } = await privateFixture(t, records), timeContext = { timeZone, locale };
     // Chats WIRE could read only in part, as its own check of each chat's history records them.
@@ -266,7 +266,7 @@ async function routes(t, requests, change = snapshot => snapshot, chatOf = () =>
         roster: records.map(({ sourceSessionId: sessionId }) => ({ sessionId, eligible: true, scanned: true, ...(unread.includes(sessionId) && { cursor: { oversizedLines: 1 } }) })) } }));
     const published = async () => change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all", ...dates }, limit: 100, timeContext })), snapshot = await published();
     // `hidden`: true for every card, or a set of cards that can change between questions.
-    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: hidden instanceof Set ? hidden : new Set(hidden ? snapshot.scenarios.map(item => item.cardVisibilityRef) : []), unknown: false }), readChat: chat.read,
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date(clock.now), timeContext: () => timeContext, hiddenCards: () => ({ refs: hidden instanceof Set ? hidden : new Set(hidden ? snapshot.scenarios.map(item => item.cardVisibilityRef) : []), unknown: false }), readChat: chat.read,
         fetchImpl: async url => url.endsWith("/api/search/events") ? new Response([{ event: "connected" }, { event: "results", requestId: 1, matches: { total: found.length, hits: found } }, { event: "status", requestId: 1, state: "complete" }].map(event => `${JSON.stringify(event)}\n`).join(""))
             : Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : url.endsWith("/api/collection/status") ? status : {}) });
     const day = { from: "2026-12-20", to: "2026-12-20" };
@@ -2590,6 +2590,9 @@ test("a request is found by its date and time, whatever its calls recorded, only
     const older = () => asked("16:49:00", [call("/me/messages", "16:50:00", "17:00:05")]), nine = () => asked("17:00:20", [call("/me/calendarView", "17:01:02", "17:01:05")]), late = () => [asked("17:52:10", [call("/me/events", "17:52:15", "17:52:17")])];
     // Newer requests that no question here is about, and one from that evening.
     const newer = () => asked("22:00:00", [call("/me/events", "22:00:05", "22:00:06")]), evening = () => asked("2026-03-04T05:04:12", [call("/me/events", "2026-03-04T05:04:20", "2026-03-04T05:04:22")]), nextDay = () => asked("2026-03-04T18:00:00", [call("/me/drives", "2026-03-04T18:00:05", "2026-03-04T18:00:06")]);
+    // One call, a second long. The other keeps the message's saved time exactly as given.
+    const one = (time, start, path) => asked(time, [call(path, start, utc(start).replace(/(\d\d)\.000Z$/, (_, second) => String(Number(second) + 1).padStart(2, "0")))]);
+    const savedAs = (sourceTimestamp, start, path) => { const request = one(sourceTimestamp, start, path); request.record.userPrompt.sourceTimestamp = sourceTimestamp; return request; };
     const EVENING = { asked: "9:04 PM", text: "Invented request at 2026-03-04T05:04:12", calls: [["/me/events", "9:04:20 PM", "2 s"]] };
     const NINE = { request: 1, asked: "9:00 AM", text: "Invented request at 17:00:20", calls: [["/me/calendarView", "9:01:02 AM", "3 s"]] };
     const missed = (minute, hour) => `WIRE found no visible request asked, or Work IQ call started, at ${minute} on Mar 3, 2026, Los Angeles time, in the times it could use. Should it check the whole hour, ${hour}?`;
@@ -2622,11 +2625,86 @@ test("a request is found by its date and time, whatever its calls recorded, only
             requests: [asked("17:02:00", [call("/me/contacts", "17:02:05", "17:02:06"), call("/me/messages", "17:04:30", "17:04:32")]), evening(), nextDay()],
             choices: [["1. Asked at 9:04:12 PM · Calendar (workiq-fetch /me/events)", { request: 1, ...EVENING }],
                 ["2. Asked at 9:02:00 AM; 1 call started at 9:04:30 AM · Mail (workiq-fetch /me/messages)", { request: 0, asked: "9:02 AM", text: "Invented request at 17:02:00", calls: [["/me/contacts", "9:02:05 AM", "1 s"], ["/me/messages", "9:04:30 AM", "2 s"]] }]] },
+        // Around is 30 minutes either side, through the end of the last minute. The calls of the two just outside start outside too.
+        "5. Around 9:15 AM, with requests just inside and just outside": { at: "2026-03-03 ~9:15 AM", opens: "WIRE found 2 visible requests for around 9:15 AM (8:45 to 9:45 AM) on Mar 3, 2026, Los Angeles time. Which one do you mean?",
+            requests: [one("16:44:59", "17:50:00", "/me/people"), one("16:45:00", "16:45:05", "/me/messages"), one("17:45:59", "17:46:02", "/me/events"), one("17:46:00", "17:46:05", "/me/drives")],
+            choices: [["1. Asked at 9:45:59 AM · Calendar (workiq-fetch /me/events)", { request: 2, asked: "9:45 AM", text: "Invented request at 17:45:59", calls: [["/me/events", "9:46:02 AM", "1 s"]] }],
+                ["2. Asked at 8:45:00 AM · Mail (workiq-fetch /me/messages)", { request: 1, asked: "8:45 AM", text: "Invented request at 16:45:00", calls: [["/me/messages", "8:45:05 AM", "1 s"]] }]] },
+        "5. Around 9 AM, at the last second it covers": { at: "~2026-03-03 9 AM", requests: [one("17:30:59", "17:31:05", "/me/messages"), one("17:31:00", "17:31:10", "/me/drives")], picked: { request: 0, asked: "9:30 AM", text: "Invented request at 17:30:59", calls: [["/me/messages", "9:31:05 AM", "1 s"]] },
+            opens: "This request was asked at 9:30:59 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for around 9:00 AM (8:30 to 9:30 AM)." },
+        "5. Around 9, without AM or PM": { at: "2026-03-03 ~9", requests: [one("2026-03-04T05:20:00", "2026-03-04T05:20:05", "/me/messages"), nextDay()], picked: { request: 0, asked: "9:20 PM", text: "Invented request at 2026-03-04T05:20:00", calls: [["/me/messages", "9:20:05 PM", "1 s"]] },
+            opens: "This request was asked at 9:20:00 PM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for around 9:00 AM (8:30 to 9:30 AM) or 9:00 PM (8:30 to 9:30 PM)." },
+        "5. Around ten past midnight": { at: "2026-03-03 ~12:10 AM", opens: "WIRE found 2 visible requests for around 12:10 AM (11:40 PM the day before to 12:40 AM) on Mar 3, 2026, Los Angeles time. Which one do you mean?",
+            requests: [one("07:50:00", "07:50:05", "/me/messages"), one("08:20:00", "08:20:05", "/me/events"), newer()],
+            choices: [["1. Asked at 12:20:00 AM on Mar 3, 2026 · Calendar (workiq-fetch /me/events)", { request: 1, asked: "12:20 AM", text: "Invented request at 08:20:00", calls: [["/me/events", "12:20:05 AM", "1 s"]] }],
+                ["2. Asked at 11:50:00 PM on Mar 2, 2026 · Mail (workiq-fetch /me/messages)", { request: 0, day: "Mar 2", asked: "11:50 PM", text: "Invented request at 07:50:00", calls: [["/me/messages", "11:50:05 PM", "1 s"]] }]] },
+        "5. Around 9:15 AM, and nothing there": { at: "2026-03-03 ~9:15 AM", requests: late(), never: /9:52|17:52|\/me\/events/, opens: "WIRE found no visible request asked, or Work IQ call started, around 9:15 AM (8:45 to 9:45 AM) on Mar 3, 2026, Los Angeles time, in the times it could use." },
+        // It's 7 PM on Dec 20 in Los Angeles, and already Dec 21 in UTC.
+        "7. No date, with a request today and one yesterday": { at: "9:04 AM", requests: [one("2026-12-20T17:04:10", "2026-12-20T17:04:15", "/me/messages"), one("2026-12-19T17:04:30", "2026-12-19T17:04:35", "/me/events")], never: /Dec 19|yesterday/i, picked: { request: 0, day: "Dec 20", asked: "9:04 AM", text: "Invented request at 2026-12-20T17:04:10", calls: [["/me/messages", "9:04:15 AM", "1 s"]] },
+            opens: "This request was asked at 9:04:10 AM on Dec 20, 2026, Los Angeles time. It's the only visible one WIRE found for 9:04 AM today." },
+        "7. No date, and only a request yesterday": { at: "9:04 AM", requests: [one("2026-12-19T17:04:30", "2026-12-19T17:04:35", "/me/events")], never: /Dec 19|yesterday|\/me\/events/i, opens: "WIRE found no visible request asked, or Work IQ call started, at 9:04 AM today, Dec 20, 2026, Los Angeles time, in the times it could use. Which day was it?" },
+        "7. No date, around ten past midnight, and only a request just before today": { at: "~12:10 AM", requests: [one("2026-12-20T07:50:00", "2026-12-20T07:50:05", "/me/events")], never: /Dec 19|yesterday|11:[45]0|\/me\/events/i, opens: "WIRE found no visible request asked, or Work IQ call started, around 12:10 AM (12:00 to 12:40 AM) today, Dec 20, 2026, Los Angeles time, in the times it could use. Which day was it?" },
+        // WIRE has no service name for the older one's path, so its choice keeps the tool and path.
+        "8. No year, with a request in each of two": { at: "03-03 9:04 AM", opens: "WIRE found 2 visible requests for 9:04 AM on Mar 3 of any year, Los Angeles time. Which one do you mean?",
+            requests: [one("2025-03-03T17:04:10", "2025-03-03T17:05:00", "/me/unknownThing"), one("17:04:20", "17:05:10", "/me/messages")],
+            choices: [["1. Asked at 9:04:20 AM on Mar 3, 2026 · Mail (workiq-fetch /me/messages)", { request: 1, day: "Mar 3, 2026", asked: "9:04 AM", text: "Invented request at 17:04:20", calls: [["/me/messages", "9:05:10 AM", "1 s"]] }],
+                ["2. Asked at 9:04:10 AM on Mar 3, 2025 · workiq-fetch /me/{id}", { request: 0, day: "Mar 3, 2025", asked: "9:04 AM", text: "Invented request at 2025-03-03T17:04:10", calls: [["/me/{id}", "9:05:00 AM", "1 s"]] }]] },
+        "8. No year, and only a request in an earlier one": { at: "03-03 9:04 AM", requests: [one("2025-03-03T17:04:10", "2025-03-03T17:05:00", "/me/messages")], picked: { request: 0, asked: "9:04 AM", text: "Invented request at 2025-03-03T17:04:10", calls: [["/me/messages", "9:05:00 AM", "1 s"]] },
+            opens: "This request was asked at 9:04:10 AM on Mar 3, 2025, Los Angeles time. It's the only visible one WIRE found for 9:04 AM on Mar 3 of any year." },
+        "8. February 29 without a year": { at: "02-29 9:04 AM", requests: [one("2024-02-29T17:04:10", "2024-02-29T17:05:00", "/me/messages")], picked: { request: 0, day: "Feb 29", asked: "9:04 AM", text: "Invented request at 2024-02-29T17:04:10", calls: [["/me/messages", "9:05:00 AM", "1 s"]] },
+            opens: "This request was asked at 9:04:10 AM on Feb 29, 2024, Los Angeles time. It's the only visible one WIRE found for 9:04 AM on Feb 29 of any year." },
+        "9. 12 AM, with a request early that day and one a day later": { at: "03-03 12 AM", requests: [one("08:10:00", "08:10:05", "/me/messages"), one("2026-03-04T08:10:00", "2026-03-04T08:10:05", "/me/events")], picked: { request: 0, asked: "12:10 AM", text: "Invented request at 08:10:00", calls: [["/me/messages", "12:10:05 AM", "1 s"]] },
+            opens: "This request was asked at 12:10:00 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 12:00 to 12:59 AM on Mar 3 of any year." },
+        "9. 12am, and only a request at the end of that day": { at: "03-03 12am", requests: [one("2026-03-04T08:10:00", "2026-03-04T08:10:05", "/me/events")], never: /Mar 4|12:10|\/me\/events/, opens: "WIRE found no visible request asked, or Work IQ call started, from 12:00 to 12:59 AM on Mar 3 of any year, Los Angeles time, in the times it could use." },
+        "9. 12 PM, with a request after midnight and one after noon": { at: "2026-03-03 12 PM", requests: [one("20:20:00", "20:20:05", "/me/messages"), one("08:10:00", "08:10:05", "/me/events")], picked: { request: 0, asked: "12:20 PM", text: "Invented request at 20:20:00", calls: [["/me/messages", "12:20:05 PM", "1 s"]] },
+            opens: "This request was asked at 12:20:00 PM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 12:00 to 12:59 PM." },
+        "9. 12 AM, with a request asked the evening before": { at: "2026-03-03 12 AM", opens: "WIRE found 2 visible requests for 12:00 to 12:59 AM on Mar 3, 2026, Los Angeles time. Which one do you mean?", requests: [one("07:58:20", "08:01:05", "/me/messages"), one("08:10:00", "08:10:05", "/me/events"), newer()],
+            choices: [["1. Asked at 12:10:00 AM · Calendar (workiq-fetch /me/events)", { request: 1, asked: "12:10 AM", text: "Invented request at 08:10:00", calls: [["/me/events", "12:10:05 AM", "1 s"]] }],
+                ["2. Asked at 11:58:20 PM on Mar 2, 2026; 1 call started at 12:01:05 AM · Mail (workiq-fetch /me/messages)", { request: 0, askedDay: "Mar 2", asked: "11:58 PM", text: "Invented request at 07:58:20", calls: [["/me/messages", "12:01:05 AM", "1 s"]] }]] },
+        // On Nov 1 the clocks go back at 2 AM, so 1:15 AM comes twice, an hour apart. On Mar 8 they go forward at 2 AM.
+        "10. 1:15 AM on the day it comes twice, with a request at each": { at: "2026-11-01 1:15 AM", opens: "WIRE found 2 visible requests for 1:15 AM on Nov 1, 2026, Los Angeles time. Which one do you mean?",
+            requests: [one("2026-11-01T08:15:40", "2026-11-01T08:16:00", "/me/messages"), one("2026-11-01T09:15:20", "2026-11-01T09:16:00", "/me/events")],
+            choices: [["1. Asked at 1:15:20 AM (UTC-8) · Calendar (workiq-fetch /me/events)", { request: 1, day: "Nov 1", asked: "1:15 AM", text: "Invented request at 2026-11-01T09:15:20", calls: [["/me/events", "1:16:00 AM", "1 s"]] }],
+                ["2. Asked at 1:15:40 AM (UTC-7) · Mail (workiq-fetch /me/messages)", { request: 0, day: "Nov 1", asked: "1:15 AM", text: "Invented request at 2026-11-01T08:15:40", calls: [["/me/messages", "1:16:00 AM", "1 s"]] }]] },
+        "10. 1:15 AM on the day it comes twice, with one request whose calls started at each": { at: "2026-11-01 1:15 AM", picked: { request: 0, day: "Nov 1", asked: "12:50 AM", text: "Invented request at 2026-11-01T07:50:00", calls: [["/me/messages", "1:15:40 AM", "1 s"], ["/me/events", "1:15:20 AM", "1 s"]] },
+            requests: [asked("2026-11-01T07:50:00", [call("/me/messages", "2026-11-01T08:15:40", "2026-11-01T08:15:41"), call("/me/events", "2026-11-01T09:15:20", "2026-11-01T09:15:21")])],
+            opens: "2 of this request's Work IQ calls started at 1:15:40 AM (UTC-7) and 1:15:20 AM (UTC-8) on Nov 1, 2026, Los Angeles time. It's the only visible request WIRE found for 1:15 AM." },
+        "10. 2:30 AM on the day the clocks skip it": { at: "2026-03-08 2:30 AM", requests: [one("2026-03-08T10:30:10", "2026-03-08T10:30:15", "/me/events")], never: /3:30|\/me\/events/, opens: "There was no 2:30 AM on Mar 8, 2026, Los Angeles time: the clocks went forward past it. What time was it?" },
+        "10. 2:30 AM on that date without a year, with a request in a year that has it": { at: "03-08 2:30 AM", requests: [one("2025-03-08T10:30:10", "2025-03-08T10:31:00", "/me/messages")], picked: { request: 0, day: "Mar 8", asked: "2:30 AM", text: "Invented request at 2025-03-08T10:30:10", calls: [["/me/messages", "2:31:00 AM", "1 s"]] },
+            opens: "This request was asked at 2:30:10 AM on Mar 8, 2025, Los Angeles time. It's the only visible one WIRE found for 2:30 AM on Mar 8 of any year." },
+        "10. February 30": { at: "2026-02-30 9:04 AM", requests: [one("2026-03-02T17:04:10", "2026-03-02T17:04:15", "/me/events")], never: /Mar 2|\/me\/events/, opens: "There's no Feb 30 in 2026. Which day was it?" },
+        // One saved time says no zone, so nobody knows when it was. The other is 12:04 five hours behind UTC, which is 9:04 here.
+        "10. A saved time without a zone, and one with another zone's": { at: "2026-03-03 9:04 AM", requests: [savedAs("2026-03-03T09:04:10", "17:30:00", "/me/events"), savedAs("2026-03-03T12:04:20-05:00", "17:31:00", "/me/messages")], picked: { request: 1, asked: "9:04 AM", text: "Invented request at 2026-03-03T12:04:20-05:00", calls: [["/me/messages", "9:31:00 AM", "1 s"]] },
+            opens: "This request was asked at 9:04:20 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:04 AM." },
+        // By its call, whose start is known. When it was asked isn't, so no answer found this way says it.
+        "10. A saved time without a zone, beside a call that started at 9:04": { at: "2026-03-03 9:04 AM", requests: [savedAs("2026-03-03T09:04:10", "17:04:40", "/me/messages"), newer()], never: /asked Mar|"recordedAt":"2026-03-03T09/, picked: { request: 0, asked: null, text: "Invented request at 2026-03-03T09:04:10", calls: [["/me/messages", "9:04:40 AM", "1 s"]] },
+            opens: "1 of this request's Work IQ calls started at 9:04:40 AM on Mar 3, 2026, Los Angeles time. It's the only visible request WIRE found for 9:04 AM." },
+        "10. 1:15 AM on the day it comes twice, by the name of the first": { at: "2026-11-01 1:15 AM PDT", requests: [one("2026-11-01T08:15:40", "2026-11-01T08:16:00", "/me/messages"), one("2026-11-01T09:15:20", "2026-11-01T09:16:00", "/me/events")], picked: { request: 0, day: "Nov 1", asked: "1:15 AM", text: "Invented request at 2026-11-01T08:15:40", calls: [["/me/messages", "1:16:00 AM", "1 s"]] },
+            opens: "This request was asked at 1:15:40 AM (UTC-7) on Nov 1, 2026, Los Angeles time. It's the only visible one WIRE found for 1:15 AM." },
+        "16. This computer's own zone, by name": { at: "2026-03-03 9:04 AM Pacific", requests: [one("17:04:10", "17:04:15", "/me/messages"), newer()], picked: { request: 0, asked: "9:04 AM", text: "Invented request at 17:04:10", calls: [["/me/messages", "9:04:15 AM", "1 s"]] },
+            opens: "This request was asked at 9:04:10 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:04 AM." },
+        "16. Only the same distance from UTC": { at: "2026-03-03 9:52 AM UTC-8", requests: late(), never: /17:52|\/me\/events/, opens: "WIRE looks up times in Los Angeles time only, not UTC-8. What time was it in Los Angeles time?" },
+        "16. This computer's zone by its summer name, in winter": { at: "2026-03-03 9:52 AM PDT", requests: late(), never: /17:52|\/me\/events/, opens: "WIRE looks up times in Los Angeles time only, not PDT. What time was it in Los Angeles time?" },
+        "16. A word after the time that WIRE doesn't know": { at: "2026-03-03 9:52 AM sharp", requests: late(), never: /17:52|\/me\/events/, opens: "WIRE can't look up \"2026-03-03 9:52 AM sharp\" as a time. What time was it? For example, 9:04 AM, or around 9 AM on March 3." },
+        // 16:07 is the afternoon only. One correction covers the day and the time.
+        "16. A 24-hour time": { at: "2026-03-03 16:07", requests: [one("2026-03-04T00:07:10", "2026-03-04T00:07:15", "/me/events")], never: /\/me\/events/, told: ["16:07 is 4:07 PM", "`at`", "once more", "Don't reply or ask the person yet"] },
+        "16. A day by name and a 24-hour time": { at: "yesterday at 16:07", requests: late(), never: /\/me\/events/, told: ["16:07 is 4:07 PM", "2026-12-20", "`at`", "once more", "Don't reply or ask the person yet"] },
+        "16. A 24-hour time, once written with PM": { at: "2026-03-03 4:07 PM", requests: [one("2026-03-04T00:07:10", "2026-03-04T00:07:15", "/me/messages"), one("12:07:20", "12:07:25", "/me/events")], picked: { request: 0, asked: "4:07 PM", text: "Invented request at 2026-03-04T00:07:10", calls: [["/me/messages", "4:07:15 PM", "1 s"]] },
+            opens: "This request was asked at 4:07:10 PM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 4:07 PM." },
+        "16. A time zone the person named": { at: "2026-03-03 9:52 AM EST", requests: late(), never: /17:52|\/me\/events/, opens: "WIRE looks up times in Los Angeles time only, not EST. What time was it in Los Angeles time?" },
+        "16. Words that aren't a time": { at: "this morning", requests: late(), never: /9:52|17:52|\/me\/events/, opens: "WIRE can't look up \"this morning\" as a time. What time was it? For example, 9:04 AM, or around 9 AM on March 3." },
+        // Nothing for the person: Copilot writes the day they named as a date, and asks again once.
+        "16. Yesterday, by name": { at: "yesterday at 9 AM", requests: [one("2026-12-19T17:04:30", "2026-12-19T17:04:35", "/me/events")], never: /\/me\/events/, told: ["2026-12-20", "`at`", "once more", "Don't reply or ask the person yet"] },
+        "16. Yesterday, once written as a date": { at: "2026-12-19 9 AM", requests: [one("2026-12-19T17:04:30", "2026-12-19T17:04:35", "/me/events"), one("2026-12-20T17:04:10", "2026-12-20T17:04:15", "/me/messages")], picked: { request: 0, day: "Dec 19", asked: "9:04 AM", text: "Invented request at 2026-12-19T17:04:30", calls: [["/me/events", "9:04:35 AM", "1 s"]] },
+            opens: "This request was asked at 9:04:30 AM on Dec 19, 2026, Los Angeles time. It's the only visible one WIRE found for 9:00 to 9:59 AM." },
+        "16. March 3, by name": { at: "March 3 at 9:52 AM", requests: late(), never: /17:52|\/me\/events/, told: ["2026-12-20", "`at`", "once more", "Don't reply or ask the person yet"] },
+        "16. A time and a reference together": { at: "2026-03-03 9:52 AM", beside: read => ({ record: read.snapshot.scenarios.find(item => item.scenarioId === "request-1").interactionBookmark }), requests: [...late(), newer()], never: /9:52|17:52|\/me\/events/, told: ["`at` alone"] },
+        "16. A time and the latest together": { at: "2026-03-03 9:52 AM", beside: () => ({ latest: true }), requests: [...late(), newer()], never: /9:52|17:52|\/me\/events/, told: ["`at` alone"] },
     };
     const wrong = [], returned = [], linkOf = (read, id) => `http://wire.invalid/request?record=${read.snapshot.scenarios.find(item => item.scenarioId === `request-${id}`).interactionBookmark}`;
     const same = (row, place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
     // Two questions about one request: what it did, which gives its facts, and why it called Work IQ, which gives a ready text and a closing line.
-    const both = async (row, read, pick, { request, asked: when, text, calls, day = "Mar 3" }, opens) => {
+    const both = async (row, read, pick, { request, asked: when, text, calls, day = "Mar 3", askedDay = day }, opens) => {
         const facts = (await read.ask("wire_get_interaction", pick, words("What did my request {at} do?"), "getInteraction")).sent, ready = (await read.ask("wire_get_interaction", { ...pick, about: ["reasoning"] }, words("Why did my request {at} call Work IQ?"), "getInteraction")).sent, data = resultData(facts), link = linkOf(read, request);
         same(row, "which request", data.interactionId, `request-${request}`);
         same(row, "how the facts open", data.opening, opens);
@@ -2636,7 +2714,7 @@ test("a request is found by its date and time, whatever its calls recorded, only
         same(row, "a closing for the facts", data.closingSentence, undefined);
         same(row, "the ready text", ready.split("\n\nWIRE's data behind this answer")[0].split("\n\n").slice(1).join("\n\n"), [opens, `${LIMIT} WIRE has no call description available for this request.`,
             `**What Copilot did, in order:**\n${calls.map(([path, started, ran]) => `- workiq-fetch · ${path} · ${day}, ${started} · completed · no call HTTP status recorded · ${ran}`).join("\n")}`,
-            `**Request:** "${text}" · author not recorded · model not recorded · effort unavailable for this request · Copilot app · asked ${day}, ${when} · [Open in WIRE](${link})`].filter(Boolean).join("\n\n"));
+            `**Request:** "${text}" · author not recorded · model not recorded · effort unavailable for this request · Copilot app${when ? ` · asked ${askedDay}, ${when}` : ""} · [Open in WIRE](${link})`].filter(Boolean).join("\n\n"));
         same(row, "the last line", ready.split("\n").at(-1), `WIRE's closing sentence for task_complete, not your reply: ${LIMIT}`);
         returned.push(`######## ${row}`, facts, "----", ready);
         return [facts, ready];
@@ -2658,7 +2736,7 @@ test("a request is found by its date and time, whatever its calls recorded, only
     };
     const place = { timeZone: "America/Los_Angeles" }, open = (requests, more) => routes(t, requests, undefined, undefined, undefined, undefined, undefined, { ...place, ...more });
     same("The tool", "takes `at`", JSON.parse(await readFile(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8")).tools.find(tool => tool.name === "wire_get_interaction").parameters.properties.at?.type, "string");
-    for (const [row, { requests, at, picked, choices, opens, never }] of Object.entries(rows)) {
+    for (const [row, { requests, at, beside, picked, choices, told, opens, never }] of Object.entries(rows)) {
         const read = await open(requests);
         let sent;
         if (picked) sent = await both(row, read, { at }, picked, opens);
@@ -2672,11 +2750,13 @@ test("a request is found by its date and time, whatever its calls recorded, only
                 if (!about) for (const [index, [, request]] of choices.entries()) if (given[index]?.next) await both(`${row}, choice ${index + 1} once chosen`, read, given[index].next, request); else same(row, `what to read for choice ${index + 1}`, given[index]?.next, "its reference");
             }
         } else {
-            sent = [(await read.ask("wire_get_interaction", { at }, words("What did my request {at} do?"), "getInteraction")).sent, (await read.ask("wire_get_interaction", { at, about: ["reasoning"] }, words("Why did my request {at} call Work IQ?"), "getInteraction")).sent];
+            const input = { at, ...beside?.(read) };
+            sent = [(await read.ask("wire_get_interaction", input, words("What did my request {at} do?"), "getInteraction")).sent, (await read.ask("wire_get_interaction", { ...input, about: ["reasoning"] }, words("Why did my request {at} call Work IQ?"), "getInteraction")).sent];
             for (const [index, text] of sent.entries()) {
                 const data = resultData(text), question = ["what it did", "why it called Work IQ"][index];
                 same(row, `${question}: the answer`, data.opening, opens);
-                same(row, `${question}: everything else it gives`, Object.keys(data).sort(), ["opening", "reply", "responseType"]);
+                same(row, `${question}: everything else it gives`, Object.keys(data).sort(), [...(opens ? ["opening"] : []), "reply", "responseType"]);
+                if (told) same(row, `${question}: what Copilot isn't told`, told.filter(part => !data.reply?.includes(part)), []);
                 same(row, `${question}: its kind`, data.responseType, "clarification");
                 same(row, `${question}: the last line`, text.split("\n").length, 1);
             }
@@ -2712,9 +2792,9 @@ test("a request is found by its date and time, whatever its calls recorded, only
     // Requests at one second go by their IDs, as text: request-10 comes after request-1.
     const ORDER = [0, 1, 10, 2, 3, 4, 5, 6, 7, 8, 9], labelled = (ids, first, when) => ids.map((id, index) => [`${first + index}. Asked at 11:11:05 AM${id === 11 ? " on Mar 3, 2026" : when} · ${id === 11 ? "Calendar (workiq-fetch /me/events)" : TELLS[id]}`, id]);
     const many = await open([...tied.map((one, n) => tie(n, one)), tie(11, [["/me/events"]], "2026-03-03"), asked("2026-12-20T20:00:00", [call("/me/events", "2026-12-20T20:00:05", "2026-12-20T20:00:06")])], { hidden });
-    const page = async (row, next, opens, labels, topics, more) => {
+    const page = async (row, next, opens, labels, topics, more, read = many) => {
         if (!next?.at) { same(row, "the page to ask for", next?.at, "a page"); return []; }
-        return offered(row, many, (await many.ask("wire_get_interaction", next, words("Which of my requests {at} was it?"), "getInteraction")).sent, opens, labels, topics, more);
+        return offered(row, read, (await read.ask("wire_get_interaction", next, words("Which of my requests {at} was it?"), "getInteraction")).sent, opens, labels, topics, more);
     };
     // No year: every year, on the next page too.
     const years = "WIRE found 12 visible requests for 11:11 AM on Mar 3 of any year, Los Angeles time.", IN = " on Mar 3, 2025";
@@ -2744,6 +2824,13 @@ test("a request is found by its date and time, whatever its calls recorded, only
         same(row, "any request in it", many.snapshot.scenarios.flatMap(item => [item.scenarioId, item.interactionBookmark]).filter(id => sent.includes(`"${id}"`) || sent.includes(`=${id}`)), []);
         returned.push(`######## ${row}`, sent);
     }
+
+    // Row 7's pages. No date means today, and its next page is still that day's once the day has passed.
+    const clock = { now: "2026-12-21T03:00:00Z" }, today = await open(Array.from({ length: 11 }, (_, n) => { const request = one("2026-12-20T17:04:05", "2026-12-20T17:05:00", "/me/messages"); request.record.userPrompt.sourceEventId = `prompt-today-${n}`; return request; }), { clock });
+    const same9 = (ids, first) => ids.map((id, index) => [`${first + index}. Asked at 9:04:05 AM · Mail (workiq-fetch /me/messages)`, id]);
+    const firstToday = await page("7. Eleven today, first page", { at: "9:04 AM" }, "WIRE found 11 visible requests for 9:04 AM today, Dec 20, 2026, Los Angeles time. These are 1 to 10 of 11. Which one do you mean?", same9(ORDER.slice(0, 10), 1), {}, true, today);
+    clock.now = "2026-12-21T09:00:00Z";
+    await page("7. Eleven that day, second page after midnight", firstToday.at(-1)?.next, "WIRE found 11 visible requests for 9:04 AM on Dec 20, 2026, Los Angeles time. This is 11 of 11. Is it the one you mean?", same9(ORDER.slice(10), 11), {}, false, today);
 
     // Controls: every other way to a request, and a failure or a word, as they work without a time.
     const { textSearchHit } = await import("../../lib/search-text.mjs"), title = "Invented request at 17:00:20";
