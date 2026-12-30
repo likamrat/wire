@@ -2626,6 +2626,7 @@ function fitsWhole(tool, input, guided, note) {
     return Buffer.byteLength(answerText(sent) ?? JSON.stringify(sent)) <= RESULT_LIMIT;
 }
 
+export const choicesFit = question => fitsWhole("wire_get_interaction", {}, question, NOTICE_ROOM);
 function preparedResult(tool, input, guided, note) {
     // A report still to be read: only what the finished one takes from here, so nothing in it stands as an answer or a closing.
     if (guided?.reportFindingsNext) {

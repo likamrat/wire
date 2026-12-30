@@ -258,15 +258,16 @@ function inventedChat() {
     return { events, add, read: async ({ cursor = "0" }) => { const from = Number(cursor), page = events.slice(from, from + 3); return { events: page, cursor: String(from + page.length), hasMore: from + page.length < events.length, cursorStatus: "ok" }; } };
 }
 // Each request is its calls; `record` on them changes the record they're kept in.
-async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US", { record = {}, status = {}, chat = inventedChat(), hidden = false, timeZone = "UTC", found = [], clock = { now: "2026-12-21T03:00:00Z" } } = {}) {
+async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US", { record = {}, status = {}, chat = inventedChat(), hidden = false, timeZone = "UTC", found = [], clock = { now: "2026-12-21T03:00:00Z" }, chats = {} } = {}) {
     const recordOf = (calls, index) => ({ ...fixture(`request-${index}`), ...record, sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls, ...calls.record }), records = requests.map(recordOf);
     const { context } = await privateFixture(t, records), timeContext = { timeZone, locale };
     // Chats WIRE could read only in part, as its own check of each chat's history records them.
-    if (unread.length) await replaceEvidence(context, kept => ({ records: kept, importCoverage: { counts: { includedSessions: records.length, includedProjects: 1 },
-        roster: records.map(({ sourceSessionId: sessionId }) => ({ sessionId, eligible: true, scanned: true, ...(unread.includes(sessionId) && { cursor: { oversizedLines: 1 } }) })) } }));
+    // `chats`: more of what that check recorded for a chat, such as its dates, also for one WIRE kept nothing from.
+    if (unread.length || Object.keys(chats).length) await replaceEvidence(context, kept => ({ records: kept, importCoverage: { counts: { includedSessions: records.length, includedProjects: 1 },
+        roster: [...records.map(record => record.sourceSessionId), ...Object.keys(chats)].map(sessionId => ({ sessionId, eligible: true, scanned: true, ...(unread.includes(sessionId) && { cursor: { oversizedLines: 1 } }), ...chats[sessionId] })) } }));
     const published = async () => change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all", ...dates }, limit: 100, timeContext })), snapshot = await published();
-    // `hidden`: true for every card, or a set of cards that can change between questions.
-    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date(clock.now), timeContext: () => timeContext, hiddenCards: () => ({ refs: hidden instanceof Set ? hidden : new Set(hidden ? snapshot.scenarios.map(item => item.cardVisibilityRef) : []), unknown: false }), readChat: chat.read,
+    // `hidden`: true for every card, a set of cards that can change between questions, or "unknown" when WIRE can't tell which they are.
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date(clock.now), timeContext: () => timeContext, hiddenCards: () => ({ refs: hidden instanceof Set ? hidden : new Set(hidden === true ? snapshot.scenarios.map(item => item.cardVisibilityRef) : []), unknown: hidden === "unknown" }), readChat: chat.read,
         fetchImpl: async url => url.endsWith("/api/search/events") ? new Response([{ event: "connected" }, { event: "results", requestId: 1, matches: { total: found.length, hits: found } }, { event: "status", requestId: 1, state: "complete" }].map(event => `${JSON.stringify(event)}\n`).join(""))
             : Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : url.endsWith("/api/collection/status") ? status : {}) });
     const day = { from: "2026-12-20", to: "2026-12-20" };
@@ -1352,11 +1353,15 @@ test("saying when a later call finished, or that no error message was recorded, 
     const error = i => `Invented failure ${i}.`, missing = (count, sent, facts = [error, id]) => Array.from({ length: count }, (_, i) => facts.map(fact => fact(i))).flat().filter(fact => !sent.includes(fact)), found = {};
     // Six such errors never fit, so the answer counts some of them and gives only their support IDs: with eleven, the first nine.
     for (const [count, length, facts, given = count] of [[5, 320], [6, 420, [id]], [7, 110, [id]], [11, 80, [id], 9]]) for (const ends of [true, false]) {
-        const { byCard: { sent } } = await read(count, length, ends);
+        const routed = await read(count, length, ends), { byCard: { sent } } = routed;
         // The five each keep their own line: one error, and that call's own support ID, step and link.
         if (count === 5) assert.deepEqual(resultData(sent).parts.map(({ line }) => [line.match(/Invented failure \d+\./g), line.match(/\d{8}-0000-4000-8000-0{12}/g), /What you can do: Ask Copilot to repeat only this lookup/.test(line), /\[Open in WIRE\]\(http:\/\/wire\.invalid\/request\?/.test(line)]).sort(),
             Array.from({ length: 5 }, (_, i) => [[error(i)], [id(i)], true, true]));
         found[`${count} failures in one request, ${ends ? "with" : "without"} ends`] = { missing: missing(given, sent, facts), "over the limit": Buffer.byteLength(sent) > 18000 };
+        // Found by its time, it says so first, and still leaves out none of them.
+        const timed = (await routed.ask("wire_get_interaction", { at: "2026-12-20 6:00 PM", about: ["failure"] }, "Why did my 6 PM request on Dec 20 fail?", "getInteraction")).sent;
+        const says = `${count} of this request's Work IQ calls started, the first at 6:00:00 PM and the last at 6:00:${String(count * 3 - 3).padStart(2, "0")} PM on Dec 20, 2026, UTC. It's the only visible request WIRE found for 6:00 PM.`;
+        found[`${count} failures in one request found by its time, ${ends ? "with" : "without"} ends`] = { missing: [...resultData(timed).opening === says ? [] : [says], ...missing(given, timed, facts), ...[resultData(sent).closingSentence].filter(closing => resultData(timed).closingSentence !== closing)], "over the limit": Buffer.byteLength(timed) > 18000 };
     }
     const nine = await read(9, 440, false), { sent } = await nine.ask("wire_eval_patterns", { ...nine.day, asked: ["retry", "calls"], repeatTimes: true }, "When were they tried again?", "evalPatterns");
     found["9 failures, when each was tried again"] = { missing: sent.match(/\d+ more not listed here/g) ?? [], "over the limit": Buffer.byteLength(sent) > 18000 };
@@ -2638,6 +2643,9 @@ test("a request is found by its date and time, whatever its calls recorded, only
             requests: [one("07:50:00", "07:50:05", "/me/messages"), one("08:20:00", "08:20:05", "/me/events"), newer()],
             choices: [["1. Asked at 12:20:00 AM on Mar 3, 2026 · Calendar (workiq-fetch /me/events)", { request: 1, asked: "12:20 AM", text: "Invented request at 08:20:00", calls: [["/me/events", "12:20:05 AM", "1 s"]] }],
                 ["2. Asked at 11:50:00 PM on Mar 2, 2026 · Mail (workiq-fetch /me/messages)", { request: 0, day: "Mar 2", asked: "11:50 PM", text: "Invented request at 07:50:00", calls: [["/me/messages", "11:50:05 PM", "1 s"]] }]] },
+        "5. Around ten past midnight, with one request's calls on both sides": { at: "2026-03-03 ~12:10 AM", requests: [asked("07:30:00", [call("/me/messages", "07:58:10", "07:58:11"), call("/me/events", "08:01:20", "08:01:21")]), newer()],
+            picked: { request: 0, askedDay: "Mar 2", asked: "11:30 PM", text: "Invented request at 07:30:00", calls: [["/me/messages", "Mar 2, 11:58:10 PM", "1 s"], ["/me/events", "Mar 3, 12:01:20 AM", "1 s"]] },
+            opens: "2 of this request's Work IQ calls started at 11:58:10 PM on Mar 2, 2026 and 12:01:20 AM on Mar 3, 2026, Los Angeles time. It's the only visible request WIRE found for around 12:10 AM (11:40 PM the day before to 12:40 AM) on Mar 3, 2026." },
         "5. Around 9:15 AM, and nothing there": { at: "2026-03-03 ~9:15 AM", requests: late(), never: /9:52|17:52|\/me\/events/, opens: "WIRE found no visible request asked, or Work IQ call started, around 9:15 AM (8:45 to 9:45 AM) on Mar 3, 2026, Los Angeles time, in the times it could use." },
         // It's 7 PM on Dec 20 in Los Angeles, and already Dec 21 in UTC.
         "7. No date, with a request today and one yesterday": { at: "9:04 AM", requests: [one("2026-12-20T17:04:10", "2026-12-20T17:04:15", "/me/messages"), one("2026-12-19T17:04:30", "2026-12-19T17:04:35", "/me/events")], never: /Dec 19|yesterday/i, picked: { request: 0, day: "Dec 20", asked: "9:04 AM", text: "Invented request at 2026-12-20T17:04:10", calls: [["/me/messages", "9:04:15 AM", "1 s"]] },
@@ -2705,15 +2713,16 @@ test("a request is found by its date and time, whatever its calls recorded, only
     const same = (row, place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
     // Two questions about one request: what it did, which gives its facts, and why it called Work IQ, which gives a ready text and a closing line.
     const both = async (row, read, pick, { request, asked: when, text, calls, day = "Mar 3", askedDay = day }, opens) => {
+        const stamp = started => /^[A-Z]/.test(started) ? started : `${day}, ${started}`;
         const facts = (await read.ask("wire_get_interaction", pick, words("What did my request {at} do?"), "getInteraction")).sent, ready = (await read.ask("wire_get_interaction", { ...pick, about: ["reasoning"] }, words("Why did my request {at} call Work IQ?"), "getInteraction")).sent, data = resultData(facts), link = linkOf(read, request);
         same(row, "which request", data.interactionId, `request-${request}`);
         same(row, "how the facts open", data.opening, opens);
         if (opens) same(row, "whether Copilot is told to open with that", `${data.reply ?? ""} ${data.present ?? ""}`.includes("`opening`"), true);
-        same(row, "its own calls", (data.calls ?? []).toSorted((a, b) => a.startedAt.localeCompare(b.startedAt)).map(own => [own.interactionId, own.operation, own.started, own.duration, own.outcome]), calls.map(([path, started, ran]) => [`request-${request}`, path, `${day}, ${started}`, ran, "success"]));
+        same(row, "its own calls", (data.calls ?? []).toSorted((a, b) => a.startedAt.localeCompare(b.startedAt)).map(own => [own.interactionId, own.operation, own.started, own.duration, own.outcome]), calls.map(([path, started, ran]) => [`request-${request}`, path, stamp(started), ran, "success"]));
         same(row, "its own link", data.evidenceUrl, link);
         same(row, "a closing for the facts", data.closingSentence, undefined);
         same(row, "the ready text", ready.split("\n\nWIRE's data behind this answer")[0].split("\n\n").slice(1).join("\n\n"), [opens, `${LIMIT} WIRE has no call description available for this request.`,
-            `**What Copilot did, in order:**\n${calls.map(([path, started, ran]) => `- workiq-fetch · ${path} · ${day}, ${started} · completed · no call HTTP status recorded · ${ran}`).join("\n")}`,
+            `**What Copilot did, in order:**\n${calls.map(([path, started, ran]) => `- workiq-fetch · ${path} · ${stamp(started)} · completed · no call HTTP status recorded · ${ran}`).join("\n")}`,
             `**Request:** "${text}" · author not recorded · model not recorded · effort unavailable for this request · Copilot app${when ? ` · asked ${askedDay}, ${when}` : ""} · [Open in WIRE](${link})`].filter(Boolean).join("\n\n"));
         same(row, "the last line", ready.split("\n").at(-1), `WIRE's closing sentence for task_complete, not your reply: ${LIMIT}`);
         returned.push(`######## ${row}`, facts, "----", ready);
@@ -2823,6 +2832,91 @@ test("a request is found by its date and time, whatever its calls recorded, only
         same(row, "the answer", [resultData(sent).responseType, resultData(sent).code], ["rejection", "interaction_hidden"]);
         same(row, "any request in it", many.snapshot.scenarios.flatMap(item => [item.scenarioId, item.interactionBookmark]).filter(id => sent.includes(`"${id}"`) || sent.includes(`=${id}`)), []);
         returned.push(`######## ${row}`, sent);
+    }
+
+    // Every choice repeats the names of the calls to include, so a page holds as many as fit, and the next one starts right after it.
+    const crowded = await open(tied.map((one, n) => tie(n, one))), wordy = (count, size) => ({ about: ["issue"], include: { calls: Array.from({ length: count }, (_, i) => `予定${i}${"界".repeat(size)}`) } });
+    for (const [what, given] of [["long names", wordy(8, 60)], ["names that leave room for one", wordy(25, 90)]]) {
+        const row = `15. Eleven requests, with ${what}`, seen = [], pages = [];
+        for (let next = { at: "2025-03-03 11:11 AM", ...given }; next && pages.length < 11;) {
+            const { sent } = await crowded.ask("wire_get_interaction", next, words("Help me prepare an issue about my request {at}."), "getInteraction"), data = resultData(sent), own = data.choices?.filter(choice => choice.next.record) ?? [];
+            pages.push(own.length);
+            same(row, `page ${pages.length}, its size`, Buffer.byteLength(sent) <= 18000, true);
+            same(row, `page ${pages.length}, the question`, data.opening, `${year} ${own.length === 1 ? `This is ${seen.length + 1} of 11. Is it the one you mean?` : `These are ${seen.length + 1} to ${seen.length + own.length} of 11. Which one do you mean?`}`);
+            same(row, `page ${pages.length}, choices without the topic or a name`, data.choices?.filter(({ next: { about, include } }) => JSON.stringify({ about, include }) !== JSON.stringify(given)).length, 0);
+            seen.push(...own.map(choice => crowded.snapshot.scenarios.find(item => item.interactionBookmark === choice.next.record)?.scenarioId));
+            next = data.choices?.find(choice => choice.next.at)?.next;
+        }
+        same(row, "every request, once and in order", seen, ORDER.map(id => `request-${id}`));
+        same(row, "whether a page held fewer than ten", Math.max(...pages) < 10, true);
+        returned.push(`######## ${row}: ${pages.join(", ")}`);
+    }
+    const crammed = resultData((await crowded.ask("wire_get_interaction", { at: "2025-03-03 11:11 AM", ...wordy(50, 290) }, words("Help me prepare an issue about my request {at}."), "getInteraction")).sent);
+    same("15. Eleven requests, with names too long for one", "the answer", crammed.opening, "WIRE found 11 visible requests for 11:11 AM on Mar 3, 2025, Los Angeles time, but can't list them: the names of the calls to include are too long. Which calls matter most?");
+    same("15. Eleven requests, with names too long for one", "everything else it gives", Object.keys(crammed).sort(), ["opening", "reply", "responseType"]);
+
+    // Row 12. What's hidden changes no answer, and WIRE says nothing of it.
+    const cardOf = (read, id) => read.snapshot.scenarios.find(item => item.scenarioId === `request-${id}`).cardVisibilityRef, idsIn = (read, text) => read.snapshot.scenarios.flatMap(item => [item.scenarioId, item.interactionBookmark]).filter(id => text.includes(id));
+    const askAt = async (read, at, about) => (await read.ask("wire_get_interaction", { at, ...(about && { about }) }, words("What did my request {at} do?"), "getInteraction")).sent, TOPICS = [undefined, ["reasoning"], ["issue"]];
+    const veiled = new Set(), alone = await open([one("17:04:10", "17:04:15", "/me/events"), newer()], { hidden: veiled }), empty = await open([newer()]);
+    veiled.add(cardOf(alone, 0));
+    for (const at of ["2026-03-03 9:04 AM", "2026-03-03 9 AM"]) for (const about of TOPICS) {
+        const said = await askAt(alone, at, about);
+        same(`12. Only a hidden request, for ${at}, asked ${about ?? "what it did"}`, "the whole answer, as when there's no request at all", said, await askAt(empty, at, about));
+        if (at.includes(":")) same(`12. Only a hidden request, for ${at}, asked ${about ?? "what it did"}`, "the answer", resultData(said).opening, missed("9:04 AM", "9:00 to 9:59 AM"));
+    }
+    // One message is also the next message on a hidden card, so when it was sent isn't used, or its chat's name shown. Its call is still its own.
+    const covered = new Set(), nextMessage = { ...fixture().followUpPrompts[0], sourceEventId: "prompt-17:04:10", sourceTimestamp: utc("17:04:10"), association: NEXT };
+    const sharing = await open([asked("16:00:00", [call("/me/contacts", "16:00:05", "16:00:06")], { followUpPrompts: [nextMessage] }), asked("17:04:10", [call("/me/messages", "17:20:00", "17:20:01")], { sourceSessionName: "Budget week" }), one("17:20:30", "17:20:35", "/me/events")], { hidden: covered });
+    const twoAt = "WIRE found 2 visible requests for 9:20 AM on Mar 3, 2026, Los Angeles time. Which one do you mean?", eventsAt = ["1. Asked at 9:20:30 AM · Calendar (workiq-fetch /me/events)", 2];
+    offered("12. A message on two visible cards", sharing, await askAt(sharing, "2026-03-03 9:20 AM"), twoAt, [eventsAt, ["2. Asked at 9:04:10 AM; 1 call started at 9:20:00 AM · \"Budget week\" chat · Mail (workiq-fetch /me/messages)", 1]]);
+    covered.add(cardOf(sharing, 0));
+    offered("12. The same message once one card is hidden", sharing, await askAt(sharing, "2026-03-03 9:20 AM"), twoAt, [eventsAt, ["2. 1 call started at 9:20:00 AM · Mail (workiq-fetch /me/messages)", 1]]);
+    same("12. The same message once one card is hidden", "the answer for when it was sent", resultData(await askAt(sharing, "2026-03-03 9:04 AM")).opening, missed("9:04 AM", "9:00 to 9:59 AM"));
+    // WIRE can't tell what's hidden, so it offers nothing, and doesn't say there's none.
+    const unsure = await open([one("17:04:10", "17:04:15", "/me/events"), newer()], { hidden: "unknown" });
+    for (const at of ["2026-03-03 9:04 AM", "2026-03-03 9 AM"]) for (const about of TOPICS) {
+        const said = await askAt(unsure, at, about), row = `12. WIRE can't tell what's hidden, for ${at}, asked ${about ?? "what it did"}`;
+        same(row, "the answer", resultData(said).opening, "WIRE couldn't check which activity is hidden, so it can't look for a request by its time.");
+        same(row, "everything else it gives", Object.keys(resultData(said)).sort(), ["opening", "reply", "responseType"]);
+        same(row, "any request in it", idsIn(unsure, said), []);
+    }
+
+    // Row 13. A chat WIRE hasn't fully read matters only when it may cover the time asked about. The request WIRE does have is from another day.
+    const gapOf = count => ` It hasn't fully read ${count} that may cover that time, so a request could be missing. [See which chats and why](http://wire.invalid/collection-status?setting=issues)`, GAP = gapOf("1 chat"), READING = " WIRE is still reading 1 chat, so recent activity may not appear yet.";
+    const noneAt = (when, gap, more = "") => `WIRE found no visible request asked, or Work IQ call started, ${when}, Los Angeles time, in the times it could use.${gap}${more}`, HOUR = " Should it check the whole hour, 9:00 to 9:59 AM?";
+    const nineOn = gap => noneAt("at 9:04 AM on Mar 3, 2026", gap, HOUR), anyYear = gap => noneAt("at 9:04 AM on Mar 3 of any year", gap, HOUR), midnight = gap => noneAt("around 12:10 AM (11:40 PM the day before to 12:40 AM) on Mar 3, 2026", gap);
+    const NINE_AT = "2026-03-03 9:04 AM", thatDay = { createdAt: "2026-03-03T15:00:00.000Z", updatedAt: "2026-03-04T01:00:00.000Z" }, eveningBefore = { createdAt: "2026-03-03T07:00:00.000Z", updatedAt: "2026-03-03T07:55:00.000Z" };
+    const withGaps = (gaps, more) => routes(t, [one("2026-03-10T17:00:00", "2026-03-10T17:00:05", "/me/events")], undefined, undefined, undefined, Object.keys(gaps).filter(id => gaps[id].scanned !== false), undefined, { ...place, chats: gaps, ...more });
+    for (const [what, at, gaps, opens] of [["from that day", NINE_AT, { gap: thatDay }, nineOn(GAP)], ["from the day after", NINE_AT, { gap: { createdAt: "2026-03-04T17:00:00.000Z", updatedAt: "2026-03-05T17:00:00.000Z" } }, nineOn("")], ["without dates", NINE_AT, { gap: {} }, nineOn(GAP)],
+        ["begun earlier, whose last day isn't known", NINE_AT, { gap: { createdAt: "2026-03-01T17:00:00.000Z" } }, nineOn(GAP)], ["it hasn't read yet, from that day", NINE_AT, { gap: { ...thatDay, scanned: false } }, nineOn(READING)],
+        ["it hasn't read yet, from the day after", NINE_AT, { gap: { createdAt: "2026-03-04T17:00:00.000Z", updatedAt: "2026-03-05T17:00:00.000Z", scanned: false } }, nineOn("")], ["it couldn't fully read, and one it hasn't read yet", NINE_AT, { gap: thatDay, other: { ...thatDay, scanned: false } }, nineOn(GAP + READING)],
+        ["it couldn't fully read and is still reading", NINE_AT, { gap: { ...thatDay, scanned: false, cursor: { oversizedLines: 1 } } }, nineOn(GAP)], ["from that day, and one without dates", NINE_AT, { gap: thatDay, other: {} }, nineOn(gapOf("2 chats"))],
+        ["from the evening before, for a time around midnight", "2026-03-03 ~12:10 AM", { gap: eveningBefore }, midnight(GAP)], ["from the evening before, for a time that morning", NINE_AT, { gap: eveningBefore }, nineOn("")],
+        ["from March 3 the year before, when no year was given", "03-03 9:04 AM", { gap: { createdAt: "2025-03-02T17:00:00.000Z", updatedAt: "2025-03-04T17:00:00.000Z" } }, anyYear(GAP)], ["from later that March, when no year was given", "03-03 9:04 AM", { gap: { createdAt: "2025-03-04T17:00:00.000Z", updatedAt: "2025-03-06T17:00:00.000Z" } }, anyYear("")]])
+        same(`13. A chat ${what}`, "the answer", resultData(await askAt(await withGaps(gaps), at)).opening, opens);
+    const behind = new Set(), gapped = await withGaps({ "invented-chat": thatDay }, { hidden: behind }), before = await askAt(gapped, NINE_AT);
+    behind.add(cardOf(gapped, 0));
+    same("13. A chat from that day that holds a hidden card", "the whole answer, as before it was hidden", await askAt(gapped, NINE_AT), before);
+    same("13. One request found, beside a chat from that day", "the answer", resultData(await askAt(await withGaps({ gap: { createdAt: "2026-03-10T15:00:00.000Z", updatedAt: "2026-03-10T23:00:00.000Z" } }), "2026-03-10 10:00 AM")).opening, "This request was asked at 10:00:00 AM on Mar 10, 2026, Los Angeles time. It's the only visible one WIRE found for 10:00 AM.");
+
+    // Row 15. An issue about paging that names a call and leaves out the times. The chosen request is read with what its choice gives, and nothing else.
+    const longRun = (from, more) => [attempt("ask", from, slow), attempt("fetch", from + 1, null, { requestArgs: { entityUrls: ["/me/messages?$top=25"] }, completedAt: new Date(Date.UTC(2026, 11, 20, 18, 0, from + 2)).toISOString(), nextPage: { version: 1, status: "present" } }),
+        attempt("fetch", from + 5, null, { requestArgs: { entityUrls: ["/me/messages?$top=25&$skiptoken=INVENTED"] }, nextPage: { version: 1, status: "absent" } }),
+        ...Array.from({ length: more }, (_, i) => attempt("fetch", from + 10 + i, null, { requestArgs: { entityUrls: [`/me/${"abcdefghijklmnopqrstuvwxyz"[i % 26]}${i}`] } })), attempt("list_agents", from + 75, null)];
+    const include = { calls: ["list_agents"] }, sized = [["1. 54 calls started, the first at 10:01:40 AM and the last at 10:02:55 AM · workiq-ask, Mail (workiq-fetch /me/messages) and 2 more", 1], ["2. 64 calls started, the first at 10:00:00 AM and the last at 10:01:15 AM · workiq-ask, Mail (workiq-fetch /me/messages) and 2 more", 0]];
+    for (const format of ["issue", "issueJson"]) {
+        const about = [format, "paging"], first = { interactionId: undefined, leaveOut: ["times"], include }, shown = (row, { sent }, count) => {
+            const title = `1 of ${count} Work IQ calls asked for a next page; also 1 call failed`, copy = copied(sent), facts = format === "issueJson" && copy.includes("```json") ? json(sent) : null;
+            same(row, "what leads", facts ? facts.title : copy.split("\n").find(line => line.startsWith("## "))?.slice(3), title);
+            same(row, "the call the person named", facts ? facts.calls.filter(line => line.tool === "workiq-list_agents").map(line => line.call) : copy.split("\n").filter(line => line.includes("workiq-list_agents")), facts ? [count] : [`- **Call ${count}**: workiq-list_agents (Discovery) completed.`]);
+            same(row, "any time, or how it was found, in the copy", copy.match(/\d:\d\d|Dec 20|visible|WIRE found/g), null);
+            same(row, "the last line", sent.split("\n").at(-1), `WIRE's closing sentence for task_complete, not your reply: ${title}.`);
+            returned.push(`######## ${row}`, sent);
+        };
+        const pair = await open([longRun(0, 60), longRun(100, 50)]), given = offered(`15. An issue as ${format}, two requests`, pair, (await pair.issue(about, { ...first, at: "2026-12-20 10 AM" })).sent, "WIRE found 2 visible requests for 10:00 to 10:59 AM on Dec 20, 2026, Los Angeles time. Which one do you mean?", sized, { about, include });
+        if (given[0]?.next) shown(`15. An issue as ${format}, once chosen`, await pair.issue(undefined, { interactionId: undefined, ...given[0].next }), 54);
+        shown(`15. An issue as ${format}, one request`, await (await open([longRun(0, 60), longRun(100, 50)])).issue(about, { ...first, at: "2026-12-20 10:00 AM" }), 64);
     }
 
     // Row 7's pages. No date means today, and its next page is still that day's once the day has passed.

@@ -1,5 +1,5 @@
 import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, inRoomOf, kept, keptWords, laidOutFrom, NO_EFFORT, pointed, summaryOf } from "./wire-entry-errors.mjs";
-import { ADVICE, ALL_PAGES, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, REASON_CODES, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, SILENT, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, UNCOUNTED, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
+import { ADVICE, ALL_PAGES, allOutcomes, asBefore, callTiming, callTimings, choicesFit, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, REASON_CODES, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, SILENT, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, UNCOUNTED, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
 import { createHash } from "node:crypto";
@@ -28,7 +28,6 @@ const WORKIQ_SETUP = /\bwork ?iq\b[^.?!]*\b(versions?|address(es)?|endpoints?|ur
 const SEARCH_ASKS = 10, SEARCH_RETRY_MS = 90000;
 
 const CHOOSE = "Ask which one with ask_user: `opening`, then each choice's `label` with its link (`evidenceUrl`) on its own line, and the labels as options. Say nothing else about any request, and never pick one yourself. Then call wire_get_interaction with the chosen one's `next`, exactly as given. If you can't ask, that question is your whole reply.";
-const ONLY_OPENING = "Post `opening` as your reply, as written, and stop. Say nothing else about any request.";
 export class WireToolError extends Error {
     constructor(code, message) { super(message); this.code = code; }
 }
@@ -2359,30 +2358,45 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return scenario;
     }
 
-    // The one visible request asked, or with a Work IQ call started, at the time a person gave. Several are offered, newest first, ten at a time, and none is picked.
+    // The one visible request asked, or with a Work IQ call started, at the time a person gave. Several are offered, newest first, up to ten at a time, and none is picked.
     // Each counts once. When a call ended, another message was sent or WIRE saved the request is never its time.
     function requestAt(snapshot, { at, asked: about, include, interactionId, record, latest, previousOf }) {
-        const time = interactionId || record || latest || previousOf ? { tell: "Nothing was read. Call wire_get_interaction again, either with `at` alone, for a time the person just gave, or with only the reference of a request they already chose. Keep `about` and `include`." } : timeAsked(at, snapshot.context.timeZone, now());
-        if (time.ask || time.tell) return { question: { responseType: "clarification", reply: time.tell ?? ONLY_OPENING, ...(time.ask && { opening: time.ask }) } };
-        const { scenarios = [], analytics } = snapshot.data, hidden = hiddenIds(snapshot.data), rows = Map.groupBy(analytics?.calls ?? [], row => row.scenarioId);
-        const matches = scenarios.filter(item => rows.has(item.scenarioId) && !hidden.has(item.scenarioId)).map(scenario => {
-            const visible = visibleMessages(snapshot.data, scenario)(scenario.userPrompt), asked = visible && eventTime(scenario.userPrompt?.sourceTimestamp) || null;
-            const calls = rows.get(scenario.scenarioId).toSorted((a, b) => (eventTime(a.startedAt) || 0) - (eventTime(b.startedAt) || 0)), matching = calls.filter(row => time.includes(eventTime(row.startedAt))), prompt = time.includes(asked) ? asked : null;
-            return { scenario, asked, prompt, started: matching.map(row => eventTime(row.startedAt)), when: prompt ?? eventTime(matching[0]?.startedAt), tells: choiceOf(scenario, visible, prompt ? calls : matching) };
-        }).filter(match => match.when).sort((a, b) => b.when - a.when || (a.scenario.scenarioId < b.scenario.scenarioId ? -1 : 1));
-        const many = matches.length, list = createHash("sha256").update(JSON.stringify(matches.map(match => match.scenario.scenarioId))).digest("hex").slice(0, 12), from = (time.page - 1) * 10, shown = matches.slice(from, from + 10);
-        const topics = { ...(about?.length && { about }), ...(include && { include }) }, question = (opening, choices) => ({ question: { responseType: "clarification", reply: choices ? CHOOSE : ONLY_OPENING, opening, ...(choices && { choices }) } });
+        const answer = (opening, choices, reply = choices ? CHOOSE : "Post `opening` as your reply, as written, and stop. Say nothing else about any request.") => ({ question: { responseType: "clarification", reply, ...(opening && { opening }), ...(choices && { choices }) } });
+        if (interactionId || record || latest || previousOf) return answer(null, null, "Nothing was read. Call wire_get_interaction again, either with `at` alone, for a time the person just gave, or with only the reference of a request they already chose. Keep `about` and `include`.");
+        const time = timeAsked(at, snapshot.context.timeZone, now()), cards = hiddenCards();
+        if (time.tell || time.ask || cards.unknown) return answer(time.tell ? null : time.ask ?? "WIRE couldn't check which activity is hidden, so it can't look for a request by its time.", null, time.tell);
+        const { scenarios = [], analytics } = snapshot.data, hidden = hiddenIds(snapshot.data, cards), rows = Map.groupBy(analytics?.calls ?? [], row => row.scenarioId);
+        const matches = scenarios.filter(item => rows.has(item.scenarioId) && !hidden.has(item.scenarioId)).flatMap(scenario => {
+            const sent = eventTime(scenario.userPrompt?.sourceTimestamp), own = rows.get(scenario.scenarioId), matching = own.filter(row => time.includes(eventTime(row.startedAt)));
+            // Checking one message reads every hidden card's, so only a request that can match has its message checked.
+            if (!matching.length && !time.includes(sent)) return [];
+            const visible = visibleMessages(snapshot.data, scenario)(scenario.userPrompt), asked = visible && sent || null, prompt = time.includes(asked) ? asked : null;
+            const inOrder = calls => calls.toSorted((a, b) => (eventTime(a.startedAt) || 0) - (eventTime(b.startedAt) || 0)), started = inOrder(matching).map(row => eventTime(row.startedAt));
+            // A saved time WIRE can't place isn't shown anywhere as when this was asked.
+            const shown = asked ? scenario : { ...scenario, userPrompt: scenario.userPrompt && { ...scenario.userPrompt, sourceTimestamp: null } };
+            return prompt || matching.length ? [{ scenario: shown, asked, prompt, started, when: prompt ?? started[0], tells: choiceOf(scenario, visible, inOrder(prompt ? own : matching)) }] : [];
+        }).sort((a, b) => b.when - a.when || (a.scenario.scenarioId < b.scenario.scenarioId ? -1 : 1));
+        const many = matches.length, list = createHash("sha256").update(JSON.stringify(matches.map(match => match.scenario.scenarioId))).digest("hex").slice(0, 12), skipped = time.from - 1;
+        const topics = { ...(about?.length && { about }), ...(include && { include }) };
         // A page goes on with the list it came from or not at all: a request saved or hidden since would be missed, or another one taken for it.
-        if (time.list && (time.list !== list || !from || !shown.length)) return question(time.stale, [{ label: "Start again", next: { at: time.first, ...topics } }]);
-        if (many === 1) {
-            // A saved time WIRE can't place isn't shown as when this was asked.
-            const { scenario, asked } = matches[0], shown = asked ? scenario : { ...scenario, userPrompt: scenario.userPrompt && { ...scenario.userPrompt, sourceTimestamp: null } };
-            return { snapshot: { ...snapshot, data: { ...snapshot.data, scenarios: scenarios.map(item => item === scenario ? shown : item) } }, scenario: shown, foundBy: time.found(matches[0]) };
-        }
-        if (!many) return question(time.none);
-        return question(time.several(many, from + 1, from + shown.length), [
-            ...shown.map((match, index) => ({ label: `${from + index + 1}. ${time.choice(match)} · ${match.tells}`, evidenceUrl: evidenceUrl(snapshot.origin, match.scenario), next: { record: match.scenario.interactionBookmark, ...topics } })),
-            ...(from + shown.length < many ? [{ label: "None of these. Show more.", next: { at: `${time.first} page ${time.page + 1} of ${list}`, ...topics } }] : [])]);
+        if (time.list && (time.list !== list || !skipped || skipped >= many))
+            return [answer(time.stale, [{ label: "Start again", next: { at: time.first, ...topics } }]), answer(time.stale)].find(({ question }) => choicesFit(question));
+        if (!many) return answer(time.none(gapsAt(snapshot, time)));
+        const [{ scenario } = {}] = matches, replaced = { ...snapshot.data, scenarios: scenarios.map(item => item.scenarioId === scenario?.scenarioId ? scenario : item) };
+        if (many === 1) return { snapshot: { ...snapshot, data: replaced }, scenario, foundBy: time.found(matches[0]) };
+        const page = size => answer(time.several(many, skipped + 1, skipped + size), [
+            ...matches.slice(skipped, skipped + size).map((match, index) => ({ label: `${skipped + index + 1}. ${time.choice(match)} · ${match.tells}`, evidenceUrl: evidenceUrl(snapshot.origin, match.scenario), next: { record: match.scenario.interactionBookmark, ...topics } })),
+            ...(skipped + size < many ? [{ label: "None of these. Show more.", next: { at: `${time.first} from ${skipped + size + 1} of ${list}`, ...topics } }] : [])]);
+        // Each choice repeats the topics and the names of the calls to include, so a page holds as many as fit.
+        for (let size = Math.min(10, many - skipped); size; size--) if (choicesFit(page(size).question)) return page(size);
+        return answer(time.tooLong(many));
+    }
+    // What to say, beside "none", of the chats WIRE hasn't fully read that may cover that time, each once. A chat it's only still reading isn't on its issues page.
+    function gapsAt({ data, origin }, time) {
+        const partly = chat => "readGap" in chat ? chat.readGap : chat.unavailable || chat.reasons?.length > 0, counted = list => `${list.length} ${list.length === 1 ? "chat" : "chats"}`;
+        const [unread, reading] = [true, false].map(gap => (data.sessions ?? []).filter(chat => chat.eligible && Boolean(partly(chat)) === gap && (gap || chat.pending) && time.covers(eventTime(chat.createdAt), eventTime(chat.updatedAt))));
+        return [unread.length && ` It hasn't fully read ${counted(unread)} that may cover that time, so a request could be missing. [See which chats and why](${origin}${views.collection()}?setting=issues)`,
+            reading.length && ` WIRE is still reading ${counted(reading)}, so recent activity may not appear yet.`].filter(Boolean).join("");
     }
 
     const tools = {
