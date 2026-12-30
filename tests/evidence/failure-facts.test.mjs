@@ -258,7 +258,7 @@ function inventedChat() {
     return { events, add, read: async ({ cursor = "0" }) => { const from = Number(cursor), page = events.slice(from, from + 3); return { events: page, cursor: String(from + page.length), hasMore: from + page.length < events.length, cursorStatus: "ok" }; } };
 }
 // Each request is its calls; `record` on them changes the record they're kept in.
-async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US", { record = {}, status = {}, chat = inventedChat(), hidden = false, timeZone = "UTC" } = {}) {
+async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US", { record = {}, status = {}, chat = inventedChat(), hidden = false, timeZone = "UTC", found = [] } = {}) {
     const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), ...record, sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls, ...calls.record }));
     const { context } = await privateFixture(t, records), timeContext = { timeZone, locale };
     // Chats WIRE could read only in part, as its own check of each chat's history records them.
@@ -266,7 +266,8 @@ async function routes(t, requests, change = snapshot => snapshot, chatOf = () =>
         roster: records.map(({ sourceSessionId: sessionId }) => ({ sessionId, eligible: true, scanned: true, ...(unread.includes(sessionId) && { cursor: { oversizedLines: 1 } }) })) } }));
     const snapshot = change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all", ...dates }, limit: 100, timeContext }));
     const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: new Set(hidden ? snapshot.scenarios.map(item => item.cardVisibilityRef) : []), unknown: false }), readChat: chat.read,
-        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : url.endsWith("/api/collection/status") ? status : {}) });
+        fetchImpl: async url => url.endsWith("/api/search/events") ? new Response([{ event: "connected" }, { event: "results", requestId: 1, matches: { total: found.length, hits: found } }, { event: "status", requestId: 1, state: "complete" }].map(event => `${JSON.stringify(event)}\n`).join(""))
+            : Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : url.endsWith("/api/collection/status") ? status : {}) });
     const day = { from: "2026-12-20", to: "2026-12-20" };
     // Everything the plugin does to an input before a tool reads it, in its order (extension.mjs).
     const guard = createCompletionGuard(), rewritten = (tool, asked, words) => {
@@ -2573,5 +2574,86 @@ test("leaving something out never changes which calls an issue compares, or whos
         for (const [format, sent] of Object.entries({ text, JSON: structured })) same(`${format} copy, what was left out`, never?.exec(copied(sent).slice(copied(sent).indexOf("\n\n")))?.[0], undefined);
         returned.push(`######## ${row}`, copied(text), `[last line] ${said[2]}`, copied(structured), `[last line] ${said[3]}`);
     }
+    assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
+});
+
+test("a request is found by its date and time, whatever its calls recorded, and only by a time that is its own", async t => {
+    // March 3, 2026, in Los Angeles, eight hours behind UTC: 17:00 UTC is 9:00 AM. Every expected line is worked out by hand from the records.
+    const utc = time => `2026-03-03T${time}.000Z`, words = question => question.replace("{at}", "on March 3");
+    let made = 0;
+    const call = (path, start, end, error = null) => attempt("fetch", made++, error, { requestArgs: { entityUrls: [path] }, startedAt: start && utc(start), completedAt: utc(end), durationMs: start ? Date.parse(utc(end)) - Date.parse(utc(start)) : null });
+    const asked = (time, calls, more) => Object.assign(calls, { record: { capturedAt: utc("23:00:00"), followUpPrompts: [], ...(time && { userPrompt: { ...fixture().userPrompt, text: `Invented request at ${time}`, sourceEventId: `prompt-${time}`, sourceTimestamp: utc(time) } }), ...more } });
+    const LIMIT = "WIRE records what Copilot did in this request (the skills it loaded and the Work IQ calls it made, in order), not the model's reasoning or why it chose to call Work IQ.", NEXT = "Nearest following user message only; follow-up relationship inferred, not confirmed.";
+    const older = () => asked("16:49:00", [call("/me/messages", "16:50:00", "17:00:05")]), nine = () => asked("17:00:20", [call("/me/calendarView", "17:01:02", "17:01:05")]), late = () => [asked("17:52:10", [call("/me/events", "17:52:15", "17:52:17")])];
+    const NINE = { request: 1, asked: "9:00 AM", text: "Invented request at 17:00:20", calls: [["/me/calendarView", "9:01:02 AM", "3 s"]] };
+    const missed = (minute, hour) => `WIRE found no visible request asked, or Work IQ call started, at ${minute} on Mar 3, 2026, Los Angeles time, in the times it could use. Should it check the whole hour, ${hour}?`;
+    const rows = {
+        "1. Asked at 9:00, while an older request's call ended at 9:00": { requests: [older(), nine()], at: "2026-03-03 9:00 AM", never: /\/me\/messages|8:4\d|8:50/, picked: NINE,
+            opens: "This request was asked at 9:00:20 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:00 AM." },
+        "3. Asked at 11:08, with two calls started at 11:11": { requests: [asked("19:08:20", [call("/me/messages", "19:11:02", "19:11:04"), call("/me/calendarView", "19:11:30", "19:11:33")])], at: "2026-03-03 11:11 AM",
+            picked: { request: 0, asked: "11:08 AM", text: "Invented request at 19:08:20", calls: [["/me/messages", "11:11:02 AM", "2 s"], ["/me/calendarView", "11:11:30 AM", "3 s"]] },
+            opens: "2 of this request's Work IQ calls started at 11:11:02 and 11:11:30 AM on Mar 3, 2026, Los Angeles time. It's the only visible request WIRE found for 11:11 AM." },
+        "4. Only a request at 9:52, for 9 AM": { requests: late(), at: "2026-03-03 9 AM", picked: { request: 0, asked: "9:52 AM", text: "Invented request at 17:52:10", calls: [["/me/events", "9:52:15 AM", "2 s"]] },
+            opens: "This request was asked at 9:52:10 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:00 to 9:59 AM." },
+        "4. Only a request at 9:52, for 9:00 AM": { requests: late(), at: "2026-03-03 9:00 AM", never: /9:52|17:52|\/me\/events/, opens: missed("9:00 AM", "9:00 to 9:59 AM") },
+        // One request's record holds the next message, sent at 11:11:30, and a call that ended at 11:11:20. The other has no time of its own. WIRE saved both at 11:11.
+        "11. Only the next message, a call's end and WIRE's saved time are at 11:11": { at: "2026-03-03 11:11 AM", never: /10:50|11:11:|19:11|\/me\/(?:messages|contacts)/, opens: missed("11:11 AM", "11:00 to 11:59 AM"),
+            requests: [asked("18:50:00", [call("/me/messages", "18:50:10", "19:11:20")], { capturedAt: utc("19:11:40"), followUpPrompts: [{ ...fixture().followUpPrompts[0], sourceEventId: "prompt-next", sourceTimestamp: utc("19:11:30"), association: NEXT }] }),
+                asked(null, [call("/me/contacts", null, "19:11:45")], { capturedAt: utc("19:11:50") })] },
+    };
+    const wrong = [], returned = [], linkOf = (read, id) => `http://wire.invalid/request?record=${read.snapshot.scenarios.find(item => item.scenarioId === `request-${id}`).interactionBookmark}`;
+    const same = (row, place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
+    // Two questions about one request: what it did, which gives its facts, and why it called Work IQ, which gives a ready text and a closing line.
+    const both = async (row, read, pick, { request, asked: when, text, calls }, opens) => {
+        const facts = (await read.ask("wire_get_interaction", pick, words("What did my request {at} do?"), "getInteraction")).sent, ready = (await read.ask("wire_get_interaction", { ...pick, about: ["reasoning"] }, words("Why did my request {at} call Work IQ?"), "getInteraction")).sent, data = resultData(facts), link = linkOf(read, request);
+        same(row, "which request", data.interactionId, `request-${request}`);
+        same(row, "how the facts open", data.opening, opens);
+        if (opens) same(row, "whether Copilot is told to open with that", `${data.reply ?? ""} ${data.present ?? ""}`.includes("`opening`"), true);
+        same(row, "its own calls", (data.calls ?? []).map(own => [own.interactionId, own.operation, own.started, own.duration, own.outcome]), calls.map(([path, started, ran]) => [`request-${request}`, path, `Mar 3, ${started}`, ran, "success"]));
+        same(row, "its own link", data.evidenceUrl, link);
+        same(row, "a closing for the facts", data.closingSentence, undefined);
+        same(row, "the ready text", ready.split("\n\nWIRE's data behind this answer")[0].split("\n\n").slice(1).join("\n\n"), [opens, `${LIMIT} WIRE has no call description available for this request.`,
+            `**What Copilot did, in order:**\n${calls.map(([path, started, ran]) => `- workiq-fetch · ${path} · Mar 3, ${started} · completed · no call HTTP status recorded · ${ran}`).join("\n")}`,
+            `**Request:** "${text}" · author not recorded · model not recorded · effort unavailable for this request · Copilot app · asked Mar 3, ${when} · [Open in WIRE](${link})`].filter(Boolean).join("\n\n"));
+        same(row, "the last line", ready.split("\n").at(-1), `WIRE's closing sentence for task_complete, not your reply: ${LIMIT}`);
+        returned.push(`######## ${row}`, facts, "----", ready);
+        return [facts, ready];
+    };
+    const place = { timeZone: "America/Los_Angeles" }, open = (requests, more) => routes(t, requests, undefined, undefined, undefined, undefined, undefined, { ...place, ...more });
+    same("The tool", "takes `at`", JSON.parse(await readFile(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8")).tools.find(tool => tool.name === "wire_get_interaction").parameters.properties.at?.type, "string");
+    for (const [row, { requests, at, picked, opens, never }] of Object.entries(rows)) {
+        const read = await open(requests);
+        let sent;
+        if (picked) sent = await both(row, read, { at }, picked, opens);
+        else {
+            sent = [(await read.ask("wire_get_interaction", { at }, words("What did my request {at} do?"), "getInteraction")).sent, (await read.ask("wire_get_interaction", { at, about: ["reasoning"] }, words("Why did my request {at} call Work IQ?"), "getInteraction")).sent];
+            for (const [index, text] of sent.entries()) {
+                const data = resultData(text), question = ["what it did", "why it called Work IQ"][index];
+                same(row, `${question}: the answer`, data.opening, opens);
+                same(row, `${question}: everything else it gives`, Object.keys(data).sort(), ["opening", "reply", "responseType"]);
+                same(row, `${question}: its kind`, data.responseType, "clarification");
+                same(row, `${question}: the last line`, text.split("\n").length, 1);
+            }
+            returned.push(`######## ${row}`, ...sent);
+        }
+        // Nothing of another request, or of the one that isn't a match.
+        const others = read.snapshot.scenarios.filter(item => !picked || item.scenarioId !== `request-${picked.request}`).flatMap(item => [item.scenarioId, item.interactionBookmark]);
+        for (const [index, text] of sent.entries()) same(row, `answer ${index + 1}, anything of another request`, [never?.exec(text)?.[0], ...others.filter(id => text.includes(id))].filter(Boolean), []);
+    }
+
+    // Controls: every other way to a request, and a failure or a word, as they work without a time.
+    const { textSearchHit } = await import("../../lib/search-text.mjs"), title = "Invented request at 17:00:20";
+    const { content: _content, ...hit } = textSearchHit({ type: "interaction", category: "Interactions", title, content: title, target: { kind: "route", href: "#request?request=request-1" }, source: { label: "Invented chat" }, coverage: { author: "user" } }, { textMatch: { field: "title", start: 9, end: 16, excerptStart: 0 }, excerptEnd: title.length });
+    const read = await open([older(), nine()], { found: [hit] });
+    await both("Control: by its record", read, { record: read.snapshot.scenarios.find(item => item.scenarioId === "request-1").interactionBookmark }, NINE);
+    await both("Control: the latest", read, { latest: true }, NINE);
+    await both("Control: the one before", read, { previousOf: "request-1" }, { request: 0, asked: "8:49 AM", text: "Invented request at 16:49:00", calls: [["/me/messages", "8:50:00 AM", "10 min 5 s"]] });
+    const search = resultData((await read.ask("wire_search", { query: "request" }, "Where have I seen \"request\"?", "search")).sent);
+    same("Control: a word through search", "its lines", search.sections, [{ heading: "**Interactions (1 match)**", lines: [`- Prompt you sent · Interaction: Mar 3, 9:00 AM · in the title · "${title}" · [Open in WIRE](${linkOf(read, 1)})`] }]);
+    same("Control: a word through search", "its closing", search.closingSentence, "WIRE Search found 1 match for \"request\".");
+    const failing = await open([asked("17:03:00", [call("/me/messages", "17:04:10", "17:04:35", slow)])]), failure = resultData((await failing.ask("wire_find_failures", { from: "2026-03-03", to: "2026-03-03", asked: ["list", "time"] }, "What failed at 9:04 AM on March 3?", "findFailures")).sent);
+    same("Control: what failed at 9:04", "its opening", failure.opening, "**Exact failure time not recorded separately.**\n- workiq-fetch, WIRE calls this Timed out: started Mar 3, 9:04:10 AM, ended Mar 3, 9:04:35 AM Failed Work IQ tool calls, Mar 3, Los Angeles time.");
+    same("Control: what failed at 9:04", "its own error and link", failure.parts.map(part => part.line.split("\n")[0]), [`- **workiq-fetch /me/messages, Mar 3** · WIRE: Timed out; error "MCP error 1004: Work IQ took too long to respond" (no HTTP status or Work IQ request ID recorded) [Open in WIRE](${linkOf(failing, 0)})`]);
+    same("Control: what failed at 9:04", "its closing", failure.closingSentence, "Exact failure time not recorded separately.");
     assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
 });

@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { noIssue } from "./wire-issue.mjs";
 import { issueChoices } from "./wire-issue-choices.mjs";
+import { timeAsked } from "./wire-request-time.mjs";
 import { TREND_MEASURES, safeView, views } from "./wire-views.mjs";
 import { scopedDeckRequest } from "./deck-consent.mjs";
 import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSummary, fillEvidence, promptRuns, renderEvalCases, verbatimCases } from "./wire-evals.mjs";
@@ -2347,6 +2348,21 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return scenario;
     }
 
+    // The one visible request asked, or with a Work IQ call started, at the time a person gave: each counts once, and none is picked from several.
+    // When a call ended, another message was sent or WIRE saved the request is never its time.
+    function requestAt(snapshot, at) {
+        const time = timeAsked(at, snapshot.context.timeZone);
+        if (!time) return null;
+        const { scenarios = [], analytics } = snapshot.data, hidden = hiddenIds(snapshot.data), rows = Map.groupBy(analytics?.calls ?? [], row => row.scenarioId);
+        const matches = scenarios.filter(item => rows.has(item.scenarioId) && !hidden.has(item.scenarioId)).map(scenario => {
+            const asked = scenario.userPrompt?.sourceTimestamp;
+            return { scenario, prompt: time.includes(asked) && visibleMessages(snapshot.data, scenario)(scenario.userPrompt) ? asked : null,
+                started: rows.get(scenario.scenarioId).map(row => row.startedAt).filter(time.includes) };
+        }).filter(match => match.prompt || match.started.length);
+        if (matches.length === 1) return { scenario: matches[0].scenario, foundBy: time.found(matches[0]) };
+        return { question: { responseType: "clarification", reply: "Post `opening` as your reply, as written, and stop. Say nothing else about any request.", opening: matches.length ? time.several(matches.length) : time.none } };
+    }
+
     const tools = {
         // The calendar week so far, Monday to today on WIRE's clock: what "this week" means before WIRE weighs the last 7 days.
         thisWeek() {
@@ -2604,8 +2620,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         },
 
         async getInteraction(input, callId) {
-            const { interactionId, record, latest, previousOf, inChat, workIqAsked, experimentAsked, effortAsked, tokensAsked } = input;
-            const snapshot = await read();
+            const { interactionId, record, latest, previousOf, inChat, at, workIqAsked, experimentAsked, effortAsked, tokensAsked } = input;
+            const snapshot = await read(), timed = at && requestAt(snapshot, at);
+            if (timed?.question) return timed.question;
             const all = snapshot.data.analytics?.calls ?? [];
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
             const newest = () => {
@@ -2640,7 +2657,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                 return { scenario: found.item, label: { of: anchor.scenarioId, scope: inChat ? "same chat" : "all chats", sameChat: chat && theirs ? chat === theirs : null } };
             };
             const prior = previousOf ? before() : null;
-            const scenario = prior?.scenario ?? (latest && !interactionId && !record ? newest() : scenarioOf(snapshot, interactionId, record));
+            const scenario = timed?.scenario ?? prior?.scenario ?? (latest && !interactionId && !record ? newest() : scenarioOf(snapshot, interactionId, record));
             refuseHidden(snapshot.data, scenario.scenarioId);
             const promptVisible = visibleMessages(snapshot.data, scenario)(scenario.userPrompt);
             if (input.issueAsked || input.issueJsonAsked) return issueAccount(snapshot, scenario, promptVisible, callId, input);
@@ -2675,7 +2692,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const requestCall = selected ? selected.call : own.find(call => call.outcome === "failure") ?? own[0] ?? { interactionId: id };
             return {
                 interactionId: id,
-                ...(prior && { previousOf: prior.label }),
+                ...(prior && { previousOf: prior.label }), ...(timed && { foundBy: timed.foundBy }),
                 ...clock,
                 ...(input.replyAvailabilityAsked && { replyAvailability: "WIRE cannot verify whether a reply was saved or when it was sent from this card's timing record." }),
                 responseTiming: finalResponseTiming(snapshot.data.assessment, id),

@@ -877,6 +877,7 @@ function shareOfAll(count, whole) {
 }
 // Failed calls listed by model: how many calls they're out of, from the same read before its failure filter. Nothing unless every count agrees.
 export const allOutcomes = Symbol("the calls of every outcome behind a failed-calls view");
+const unopened = Symbol("the answer without how its request was found");
 function failedOutOf(input, result, reading) {
     const base = result[allOutcomes], failed = result.totals?.calls, whole = value => Number.isSafeInteger(value) && value > 0;
     if (!base || (input.layer ?? "tool") !== "tool" || input.bucket || input.dimension || input.about === "timing" || result.hidden || result.asked || result.widened || (result.countUnit ?? "Work IQ tool calls") !== "Work IQ tool calls"
@@ -2772,6 +2773,7 @@ const closingOn = (kind, item, cut) => { const words = closingWords(item, cut); 
 const NONE = Symbol("no closing sentence");
 export function closingOf(tool, out, input = {}) {
     if (!out || typeof out !== "object" || Array.isArray(out) || (out.responseType ?? "value") !== "value") return null;
+    if (out[unopened]) return closingOf(tool, out[unopened], input);
     if (out.sourceCoverage || out.incidentAnswer) return out.finding;
     if (out.issue) return out.finding ? `${out.finding}.` : null;
     const p = out.say?.phrases ?? {};
@@ -4088,6 +4090,12 @@ export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     if (["wire_find_failures", "wire_query"].includes(tool) && typeof result.unreadChats === "string") result = { ...result, unreadChats: namedUnread(result) };
     const responseType = result.responseType ?? "value";
+    // How a request was found by its time opens its facts, or their ready text, and never closes the reply.
+    if (result.foundBy) {
+        const { foundBy, ...rest } = result, answer = guide(tool, input, rest), { answerBlock, opening, present = "" } = answer;
+        return { ...answer, [unopened]: answer, ...(answerBlock ? { answerBlock: `${foundBy}\n\n${answerBlock}` }
+            : { opening: [foundBy, opening].filter(Boolean).join(" "), present: `Start with \`opening\` as written. ${present}` }) };
+    }
     if (result.issue) return result;
     if (result.account) return issueAnswer(input, result, answer => fitsWhole(tool, input, { ...answer, closingSentence: `${answer.finding}.` }, NOTICE_ROOM));
     if (responseType === "value" && tool === "wire_eval_patterns" && input?.incidentAsked && result.incident) return incidentAnswer(result, result.incident);
