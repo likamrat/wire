@@ -478,7 +478,7 @@ function lastPages(calls) {
 // What gives way when it's too long, first to last: ordinary calls and repeats, those about pages after the rest; the separate lines of
 // identical failures; whole quotes, the longest first and the finding's last; then unrelated odd calls and last pages.
 function givingWay(calls, must) {
-    const spare = calls.filter(call => !must.has(call.n)).reverse(), ordinary = call => call.outcome === "success" && !call.hurt;
+    const spare = calls.filter(call => !must.has(call.n)).reverse(), ordinary = call => call.outcome === "success" && !call.hurt && !call.statuses;
     const aboutPages = call => pointsOn(call) || PAGING.has(call.relation?.kind) || call.relation?.kind === "same-page";
     const ranks = new Map(calls.map(call => [call.n, !ordinary(call) ? 2 : aboutPages(call) ? 1 : 0]));
     // A call stays at least as long as any later one that refers to it.

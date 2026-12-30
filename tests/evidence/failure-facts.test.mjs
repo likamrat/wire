@@ -2201,3 +2201,26 @@ test("an issue about paging gives each call only its own recorded outcome, and s
     }
     assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
 });
+
+test("past thirty lines, an issue still lists a completed call whose recorded statuses disagree, and counts an ordinary call instead", async t => {
+    const events = (number, more) => attempt("fetch", number * 10, null, { requestArgs: { entityUrls: [`/me/events/INVENTED${number}`] }, ...more });
+    const disagreeing = { resultEvidence: { version: 1, source: "sdk-result", applicationError: false, statusCode: null, statusConflict: { structured: 202, text: 204 }, resultCount: 1, contentStatus: "body-excluded" } };
+    // One failure, then thirty completed calls for thirty different events: a line each, one more than an issue lists. Only the last one's statuses disagree.
+    const { issue } = await routes(t, [[attempt("ask", 0, slow), ...Array.from({ length: 29 }, (_, i) => events(i + 1)), events(30, disagreeing)]]);
+    const text = (await issue(["issue"])).sent, structured = (await issue(["issueJson"])).sent, facts = json(structured), said = titlesIn(text, structured), listed = listedIn(text);
+
+    const wrong = [], check = (place, found, expected) => { if (found !== expected) wrong.push(`${place}\n    says: ${found || "nothing"}\n    recorded: ${expected}`); };
+    titledAs("workiq-ask failed (WIRE's category: Timed out)").forEach((expected, at) => check(PLACES[at], said[at], expected));
+    // Each call's line as its record has it, ten seconds apart. Both formats list all of them, in order, but one of the ordinary ones, the same in both.
+    const started = number => `6:0${Math.floor((number - 1) / 6)}:${(number - 1) % 6}0 PM`, statuses = (fields, text) => ` Its recorded statuses disagree: its result's fields say HTTP ${fields}; its result's text says HTTP ${text}.`;
+    const recorded = ['1, 6:00:00 PM: workiq-ask failed. The call\'s error: "MCP error 1004: Work IQ took too long to respond"', ...Array.from({ length: 29 }, (_, i) => `${i + 2}, ${started(i + 2)}: workiq-fetch /me/events/{id} completed.`),
+        `31, 6:05:00 PM: workiq-fetch /me/events/{id} completed.${statuses(202, 204)}`];
+    const lines = { text: listed.map(line => line.replace(/^- \*\*Call (\d+)\*\*, started /, "$1, ").replace(/ \([^)]*\) (?=failed|completed)/, " ")),
+        JSON: facts.calls.map(line => `${line.call}, ${line.started}: ${[line.tool, line.operation].filter(Boolean).join(" ")} ${line.outcome}.${(line.errors ?? []).map(error => ` The ${error.owner}'s error: "${error.text}"`).join("")}${line.statuses ? statuses(line.statuses["its result's fields"], line.statuses["its result's text"]) : ""}`) };
+    const counted = recorded.slice(1, 30).find(line => !lines.text.includes(line));
+    for (const [format, said] of Object.entries(lines)) check(`${format} call lines`, said.join("\n"), recorded.filter(line => line !== counted).join("\n"));
+    // Thirty listed and one counted are the thirty-one there were.
+    check("text counts", `${listed.length} listed; ${(copied(text).match(/^\d+ more calls? .*$/gm) ?? []).join(" ")}`, "30 listed; 1 more call completed and isn't listed: 1 workiq-fetch /me/events/{id}.");
+    check("JSON counts", `${facts.calls.length} listed; ${(facts.notListed ?? []).map(rest => `${rest.count} ${rest.outcome}, ${rest.tool} ${rest.operation}`).join(" ")}`, "30 listed; 1 completed, workiq-fetch /me/events/{id}");
+    assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned, in ${Buffer.byteLength(text)} and ${Buffer.byteLength(structured)} bytes:\n${copied(text)}\n${copied(structured)}\n`);
+});
