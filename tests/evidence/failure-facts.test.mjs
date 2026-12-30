@@ -2224,3 +2224,30 @@ test("past thirty lines, an issue still lists a completed call whose recorded st
     check("JSON counts", `${facts.calls.length} listed; ${(facts.notListed ?? []).map(rest => `${rest.count} ${rest.outcome}, ${rest.tool} ${rest.operation}`).join(" ")}`, "30 listed; 1 completed, workiq-fetch /me/events/{id}");
     assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned, in ${Buffer.byteLength(text)} and ${Buffer.byteLength(structured)} bytes:\n${copied(text)}\n${copied(structured)}\n`);
 });
+
+test("leaving something out never makes an issue say WIRE recorded no error, and an unrelated exact word never takes a disagreement with it", async t => {
+    const completed = statuses => attempt("fetch", 0, null, { resultEvidence: { version: 1, source: "sdk-result", applicationError: false, statusCode: null, resultCount: 1, contentStatus: "body-excluded", ...statuses } });
+    const wrong = [], returned = [];
+    // `told` is what the person reads was left out. Only the last row keeps its call's two statuses, each with whose it is.
+    for (const [row, call, leaveOut, title, told, statuses] of [
+        ["200 and 503, error codes left out", completed({ statusConflict: { structured: 200, text: 503 } }), ["errorCodes"], "1 Work IQ call completed", "error codes and HTTP statuses"],
+        ["One status of 200, error codes left out", completed({ statusCode: 200 }), ["errorCodes"], "1 Work IQ call completed", "error codes and HTTP statuses"],
+        ["One status of 200, nothing left out", completed({ statusCode: 200 }), [], "1 Work IQ call completed; WIRE recorded no error"],
+        ["200 and 503, the exact word \"object\" left out", completed({ statusConflict: { structured: 200, text: 503 } }), ["object"], "workiq-fetch /me/messages/{id} completed; its recorded statuses disagree", "some exact words", { "its result's fields": 200, "its result's text": 503 }],
+    ]) {
+        const { issue } = await routes(t, [[call]]), text = (await issue(["issue"], { leaveOut })).sent, structured = (await issue(["issueJson"], { leaveOut })).sent, said = titlesIn(text, structured);
+        titledAs(title).forEach((expected, at) => { if (said[at] !== expected) wrong.push(`${row}, ${PLACES[at]}\n    says: ${said[at]}\n    should say: ${expected}`); });
+        // What was left out is named only to the person, after the divider and by its kind, never by the word itself. The copy, before it, doesn't say or hint at it.
+        if (told) for (const [format, sent] of Object.entries({ text, JSON: structured })) {
+            const copy = copied(sent).slice(copied(sent).indexOf("\n\n")), listed = /^- Left out so far in this chat: ([^.]*)\./m.exec(sent.split("**For you, not part of the issue**")[1])?.[1] ?? "nothing";
+            const hint = !statuses && /\b(?:200|503)\b|disagree|conflict/i.exec(copy) || /left out|withheld|error codes|exact words/i.exec(copy);
+            if (hint) wrong.push(`${row}, ${format} copy: has "${hint[0]}"`);
+            if (!listed.includes(told)) wrong.push(`${row}, ${format}: tells the person ${listed}, not ${told}, was left out`);
+            if (`${copy}${listed}`.toLowerCase().includes(leaveOut[0].toLowerCase())) wrong.push(`${row}, ${format}: has "${leaveOut[0]}" itself`);
+        }
+        if (statuses) for (const [format, line, expected] of [["text", listedIn(text).join("\n"), "- **Call 1**, started 6:00:00 PM: workiq-fetch /me/messages/{id} (Mail) completed. Its recorded statuses disagree: its result's fields say HTTP 200; its result's text says HTTP 503."],
+            ["JSON", JSON.stringify(json(structured).calls.map(line => [line.call, line.outcome, line.statuses])), JSON.stringify([[1, "completed", statuses]])]]) if (line !== expected) wrong.push(`${row}, ${format} call line\n    says: ${line}\n    should say: ${expected}`);
+        returned.push(`######## ${row}`, copied(text), `[last line] ${said[2]}`, copied(structured), `[last line] ${said[3]}`);
+    }
+    assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
+});

@@ -170,7 +170,7 @@ function withoutLeftOut(calls, choices) {
         operation: show("operation", call.operation),
         service: show("operation", call.serviceReading?.label),
         category: choices.out.has("errorText") || call.outcome !== "failure" ? null : show("errorCodes", CATEGORY[call.kind]),
-        statuses: show("errorCodes", call.statuses),
+        statuses: choices.out.has("errorCodes") ? null : call.statuses,
         errors: call.errors.map(error => errorShown(error, choices, show)),
         requestIds: call.requestIds.filter(({ id }) => show("requestIds", id)),
         withheld: !choices.quotes && call.errors.some(error => error.text),
@@ -213,14 +213,14 @@ const FINDINGS = {
 };
 const PROBLEMS = ["failure", "partial", "transport", "unended", "unknown", "entries"];
 const isA = (kind, call) => Boolean(FINDINGS[kind][0](call));
-// `asked`: the kinds the person's question is about, which lead when the record has them.
-function headline(calls, later, asked, ending) {
+// `asked`: the kinds the person's question is about, which lead when the record has them. With error codes left out (`out`), it never says there was no error.
+function headline(calls, later, asked, ending, out) {
     const kinds = [...new Set([...asked, ...Object.keys(FINDINGS)])], all = count(calls.length, "Work IQ call");
     const groups = kinds.map(kind => [kind, calls.filter(call => isA(kind, call))]).filter(([, own]) => own.length);
     // An early ending comes after what went wrong with a call, and before how calls relate unless the person asked about that.
     const first = groups[0]?.[0];
     if (ending.early && !asked.includes(first) && !PROBLEMS.includes(first)) return { title: `${ending.early} after ${all}`, main: [] };
-    if (!first) return { title: `${all} completed; WIRE recorded no error`, main: [] };
+    if (!first) return { title: `${all} completed${out.has("errorCodes") ? "" : "; WIRE recorded no error"}`, main: [] };
     const [[lead, own], ...rest] = groups, [, many, one] = FINDINGS[lead];
     // Asking the same operation for something else is ordinary: it leads when nothing else does, and one such call shows it.
     const also = rest.filter(([kind]) => PROBLEMS.includes(kind) || !PROBLEMS.includes(lead) && kind !== "changed")
@@ -271,8 +271,8 @@ function clocks(timeZone, first, show) {
 
 // The calls that must be there, and those that keep their own line and time: what the title rests on, the later completion, those the
 // person named or asked about, and any a listed one refers to.
-function needed(calls, named, asked, ending) {
-    const later = laterOf(calls), like = laterLike(calls), { title, main } = headline(calls, later, asked, ending);
+function needed(calls, named, asked, ending, out) {
+    const later = laterOf(calls), like = laterLike(calls), { title, main } = headline(calls, later, asked, ending, out);
     const about = calls.filter(call => asked.some(kind => kind !== "changed" && isA(kind, call)));
     const must = new Set([...main, ...named, later, ...like, ...about].filter(Boolean).map(call => call.n));
     for (const n of must) if (calls[n - 1].relation) must.add(calls[n - 1].relation.as);
@@ -493,7 +493,7 @@ function givingWay(calls, must) {
 /** The issue as the tool returns it: the text or the JSON, then what's only for the person. */
 export function issueAnswer({ issueJsonAsked }, { interactionId, account, choices }, fits) {
     const all = numbered(account.calls), picked = namedCalls(all, [...choices.named]), calls = withoutLeftOut(all, choices);
-    const need = needed(calls, picked.own, [...choices.topics].flatMap(topic => TOPICS[topic] ?? []), account.ending);
+    const need = needed(calls, picked.own, [...choices.topics].flatMap(topic => TOPICS[topic] ?? []), account.ending, choices.out);
     const steps = givingWay(calls, need.must);
     const built = size => {
         const given = steps.slice(0, size), of = kind => new Set(given.map(step => step[kind]).filter(Boolean));
