@@ -1608,7 +1608,7 @@ Dec 20, 2026. Times are UTC. Calls are numbered in the order they started.
 **Setup:** Copilot app. Copilot version when the chat started: 1.0.5. Model for all 4 calls: Model A. Work IQ plugin version at WIRE's check when each call started: 1.4.0.
 
 **What isn't known**
-- Why calls 1 and 2 failed, beyond their recorded error.
+- Why calls 1 and 2 failed, beyond what's listed here.
 - Whether calls 3 and 4 returned everything asked for. WIRE compares requests, not results.
 - WIRE has no HTTP status or Work IQ request ID to show for calls 1 and 2.`), text);
 
@@ -1626,7 +1626,7 @@ Dec 20, 2026. Times are UTC. Calls are numbered in the order they started.
         ],
         ended: "Copilot sent its final reply.",
         setup: { app: "Copilot app", copilotVersionAtChatStart: "1.0.5", model: "Model A", workIqPluginVersionAtCallStart: "1.4.0" },
-        notKnown: ["Why calls 1 and 2 failed, beyond their recorded error.",
+        notKnown: ["Why calls 1 and 2 failed, beyond what's listed here.",
             "Whether calls 3 and 4 returned everything asked for. WIRE compares requests, not results.",
             "WIRE has no HTTP status or Work IQ request ID to show for calls 1 and 2."],
     });
@@ -2355,6 +2355,64 @@ test("an issue says a later call outside the request completed only for the oper
         same("JSON, later call outside", json(structured).laterOutsideRequest ?? "nothing", outside);
         // With operations left out, no path or service is anywhere in either copy.
         if (leaveOut.length) for (const [format, sent] of Object.entries({ text, JSON: structured })) same(`${format} copy, paths and services`, copied(sent).match(/\/me\b|\b(?:Mail|Calendar)\b/g)?.join(", ") ?? "none", "none");
+        returned.push(`######## ${row}`, copied(text), `[last line] ${said[2]}`, copied(structured), `[last line] ${said[3]}`);
+    }
+    assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
+});
+
+test("an issue's short form for a repeated error leads to one printed quote, and every error and request ID keeps its own owner", async t => {
+    const mail = (second, error = null, more) => attempt("fetch", second, error, { requestArgs: { entityUrls: ["/me/messages"] }, ...more }), events = (second, error = null, more) => attempt("fetch", second, error, { requestArgs: { entityUrls: ["/me/events"] }, ...more });
+    const FOLDER = "The invented folder is locked.", ITEM = "The invented item is locked.", STOPPED = "The invented lookup stopped.", SLOW = "MCP error 1004: Work IQ took too long to respond", ID = "20000000-0000-4000-8000-000000000001";
+    const says = (...messages) => ({ apiResults: messages.map((message, index) => ({ index, statusCode: null, errorCode: null, errorDiagnostic: { version: 1, source: "result-error", status: "recorded", code: "failure", message } })) });
+    const detailed = { failureEvidence: { version: 1, reason: "error-code-recorded", code: "failure", messageStatus: "text-excluded", messageSignal: null,
+        diagnostic: { version: 1, source: "completion-error", status: "recorded", code: "failure", message: STOPPED, details: [{ message: FOLDER }, { message: ITEM }] } } };
+    // Two entries by the numbers the result gave them, and one request ID, kept for the entry numbered `of`.
+    const numbered = (first, second, of) => ({ apiResults: [{ index: first, statusCode: 423, errorCode: null }, { index: second, statusCode: 404, errorCode: null }], requestIds: { version: 1, call: [], entries: [{ index: of, requestIds: [ID] }], error: [] } });
+    const line = (number, [operation, service], started, outcome, rest) => ({ call: number, tool: "workiq-fetch", operation, service, started, outcome, ...rest }), MAIL = ["/me/messages", "Mail"], EVENTS = ["/me/events", "Calendar"];
+    const text = (number, second, operation, outcome) => `- **Call ${number}**, started 6:00:0${second} PM: workiq-fetch ${operation} ${outcome}.`, again = { request: { relation: "same recorded details", as: 1 } };
+    const rows = {
+        "Three entries, the third with the second's words, then another call's entry with them": { calls: [mail(0, null, says(FOLDER, ITEM, ITEM)), events(5, null, says(ITEM))], title: "2 of 2 Work IQ calls returned an error",
+            text: [`${text(1, 0, "/me/messages (Mail)", "completed")}\n  - Returned entry 1's error: "${FOLDER}"\n  - Returned entry 2's error: "${ITEM}"\n  - Returned entry 3's error: "${ITEM}"`,
+                `${text(2, 5, "/me/events (Calendar)", "completed")} Returned entry 1's error: same text as call 1's returned entry 2`],
+            json: [line(1, MAIL, "6:00:00 PM", "completed", { errors: [{ owner: "returned entry 1", text: FOLDER }, { owner: "returned entry 2", text: ITEM }, { owner: "returned entry 3", text: ITEM }] }),
+                line(2, EVENTS, "6:00:05 PM", "completed", { errors: [{ owner: "returned entry 1", sameTextAs: 1, sameTextOwner: "returned entry 2" }] })] },
+        "A detail's words, where the earlier call has two details": { calls: [mail(0, slow, detailed), events(5, { code: "failure", message: ITEM })], title: "2 of 2 Work IQ calls failed",
+            text: [`${text(1, 0, "/me/messages (Mail)", "failed")}\n  - The call's error: "${STOPPED}"\n  - A detail of the call's error: "${FOLDER}"\n  - A detail of the call's error: "${ITEM}"`,
+                `${text(2, 5, "/me/events (Calendar)", "failed")} The call's error: "${ITEM}"`],
+            json: [line(1, MAIL, "6:00:00 PM", "failed", { errors: [{ owner: "call", text: STOPPED }, { owner: "detail", text: FOLDER }, { owner: "detail", text: ITEM }] }), line(2, EVENTS, "6:00:05 PM", "failed", { errors: [{ owner: "call", text: ITEM }] })] },
+        "The same request with the same error and the same two entries": { calls: [mail(0, { code: "failure", message: STOPPED }, says(FOLDER, ITEM)), mail(5, { code: "failure", message: STOPPED }, says(FOLDER, ITEM))], title: "workiq-fetch /me/messages failed twice",
+            text: [`${text(1, 0, "/me/messages (Mail)", "failed")}\n  - The call's error: "${STOPPED}"\n  - Returned entry 1's error: "${FOLDER}"\n  - Returned entry 2's error: "${ITEM}"`,
+                `${text(2, 5, "/me/messages (Mail)", "failed")} Same recorded request details as call 1.\n  - The call's error: same text as call 1's own error\n  - Returned entry 1's error: same text as call 1's returned entry 1\n  - Returned entry 2's error: same text as call 1's returned entry 2`],
+            json: [line(1, MAIL, "6:00:00 PM", "failed", { errors: [{ owner: "call", text: STOPPED }, { owner: "returned entry 1", text: FOLDER }, { owner: "returned entry 2", text: ITEM }] }),
+                line(2, MAIL, "6:00:05 PM", "failed", { ...again, errors: [{ owner: "call", sameTextAs: 1, sameTextOwner: "call" }, { owner: "returned entry 1", sameTextAs: 1, sameTextOwner: "returned entry 1" }, { owner: "returned entry 2", sameTextAs: 1, sameTextOwner: "returned entry 2" }] })] },
+        "A repeat whose only error is an entry's, with the earlier call's own words": { calls: [mail(0, { code: "failure", message: ITEM }), mail(5, null, says(ITEM))], title: "workiq-fetch /me/messages failed; also 1 completed call returned an error",
+            text: [`${text(1, 0, "/me/messages (Mail)", "failed")} The call's error: "${ITEM}"`, `${text(2, 5, "/me/messages (Mail)", "completed")} Same recorded request details as call 1. Returned entry 1's error: same text as call 1`],
+            json: [line(1, MAIL, "6:00:00 PM", "failed", { errors: [{ owner: "call", text: ITEM }] }), line(2, MAIL, "6:00:05 PM", "completed", { ...again, errors: [{ owner: "returned entry 1", sameTextAs: 1 }] })] },
+        "A repeat whose only error is an entry's, as the earlier call's was": { calls: [mail(0, null, says(ITEM)), mail(5, null, says(ITEM))], title: "2 of 2 workiq-fetch /me/messages calls returned an error",
+            text: [`${text(1, 0, "/me/messages (Mail)", "completed")} Returned entry 1's error: "${ITEM}"`, `${text(2, 5, "/me/messages (Mail)", "completed")} Same recorded request details as call 1. Returned entry 1's error: same text as call 1`],
+            json: [line(1, MAIL, "6:00:00 PM", "completed", { errors: [{ owner: "returned entry 1", text: ITEM }] }), line(2, MAIL, "6:00:05 PM", "completed", { ...again, errors: [{ owner: "returned entry 1", sameTextAs: 1 }] })] },
+        "A failed call with no message, beside a completed call's quoted error": { calls: [mail(0, { code: "failure" }), events(5, null, says(ITEM))], title: "workiq-fetch /me/messages failed; also 1 completed call returned an error", why: "Why call 1 failed, beyond what's listed here.",
+            text: [`${text(1, 0, "/me/messages (Mail)", "failed")} The call's error: WIRE has no message of its own to show`, `${text(2, 5, "/me/events (Calendar)", "completed")} Returned entry 1's error: "${ITEM}"`],
+            json: [line(1, MAIL, "6:00:00 PM", "failed", { errors: [{ owner: "call", note: "WIRE has no message of its own to show" }] }), line(2, EVENTS, "6:00:05 PM", "completed", { errors: [{ owner: "returned entry 1", text: ITEM }] })] },
+        "Two entries with one number, and an ID for that number": { calls: [mail(0, null, numbered(0, 0, 0))], title: "workiq-fetch /me/messages completed, but returned an error",
+            text: [`${text(1, 0, "/me/messages (Mail)", "completed")}\n  - Saved entry 1's error: HTTP 423\n  - Saved entry 2's error: HTTP 404\n  - Work IQ request ID for a returned entry: ${ID}`],
+            json: [line(1, MAIL, "6:00:00 PM", "completed", { errors: [{ owner: "saved entry 1", httpStatus: 423 }, { owner: "saved entry 2", httpStatus: 404 }], requestIds: [{ owner: "a returned entry", id: ID }] })] },
+        "As before: one error that three calls share": { calls: [mail(0, slow), events(5, slow), mail(9, slow)], title: "3 of 3 Work IQ calls failed (WIRE's category: Timed out)",
+            text: [`${text(1, 0, "/me/messages (Mail)", "failed")} The call's error: "${SLOW}"`, `${text(2, 5, "/me/events (Calendar)", "failed")} The call's error: same text as call 1`, `${text(3, 9, "/me/messages (Mail)", "failed")} Same recorded request details and same error text as call 1.`],
+            json: [line(1, MAIL, "6:00:00 PM", "failed", { wireCategory: "Timed out", errors: [{ owner: "call", text: SLOW }] }), line(2, EVENTS, "6:00:05 PM", "failed", { wireCategory: "Timed out", errors: [{ owner: "call", sameTextAs: 1 }] }),
+                line(3, MAIL, "6:00:09 PM", "failed", { wireCategory: "Timed out", ...again, errors: [{ owner: "call", sameTextAs: 1 }] })] },
+        "As before: an ID for an entry whose number is its own": { calls: [mail(0, null, numbered(0, 1, 1))], title: "workiq-fetch /me/messages completed, but returned an error",
+            text: [`${text(1, 0, "/me/messages (Mail)", "completed")}\n  - Returned entry 1's error: HTTP 423\n  - Returned entry 2's error: HTTP 404\n  - Work IQ request ID for returned entry 2: ${ID}`],
+            json: [line(1, MAIL, "6:00:00 PM", "completed", { errors: [{ owner: "returned entry 1", httpStatus: 423 }, { owner: "returned entry 2", httpStatus: 404 }], requestIds: [{ owner: "returned entry 2", id: ID }] })] },
+    };
+    const wrong = [], returned = [];
+    for (const [row, { calls, title, text: lines, json: facts, why }] of Object.entries(rows)) {
+        const { issue } = await routes(t, [calls]), text = (await issue(["issue"])).sent, structured = (await issue(["issueJson"])).sent, said = titlesIn(text, structured), listed = listedIn(text), given = json(structured);
+        const same = (place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
+        titledAs(title).forEach((expected, at) => same(PLACES[at], said[at], expected));
+        for (let at = 0; at < Math.max(lines.length, listed.length, given.calls.length); at++) { same(`text call ${at + 1}`, listed[at], lines[at]); same(`JSON call ${at + 1}`, given.calls[at], facts[at]); }
+        // Only that row is about why a call failed.
+        if (why) { same("text, why it failed", copied(text).split("\n").find(line => line.startsWith("- Why ")), `- ${why}`); same("JSON, why it failed", given.notKnown.find(line => line.startsWith("Why ")), why); }
         returned.push(`######## ${row}`, copied(text), `[last line] ${said[2]}`, copied(structured), `[last line] ${said[3]}`);
     }
     assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);

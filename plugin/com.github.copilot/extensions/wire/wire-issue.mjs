@@ -108,7 +108,7 @@ function entryErrors(source, words) {
 // Whose request ID is whose, only as recorded: one kept with an error but no owner stays unclear.
 function requestIdsOf({ source }) {
     const ids = known(source?.requestIds), entries = source?.apiResults ?? [], names = entryNames(entries);
-    const nameOf = index => names[entries.findIndex(entry => entry?.index === index)] ?? "a returned entry";
+    const nameOf = index => entries.filter(entry => entry?.index === index).length === 1 ? names[entries.findIndex(entry => entry?.index === index)] : "a returned entry";
     const owned = (ids?.call ?? []).map(id => ({ owner: "call", id }));
     for (const { index, requestIds } of ids?.entries ?? []) owned.push(...requestIds.map(id => ({ owner: nameOf(index), id })));
     const loose = [source?.failureEvidence, source?.resultEvidence].map(evidence => known(evidence)?.diagnostic?.requestId).filter(Boolean);
@@ -323,11 +323,13 @@ function lineOf(run, clock, quoted, { hidden, dropped }) {
     const [call] = run, many = run.length > 1, { relation } = call;
     const which = many ? { calls: callsNamed(run).replace("calls ", ""), count: run.length } : { call: call.n };
     const when = many ? { firstStarted: clock.at(call.start), lastStarted: clock.at(run.at(-1).start) } : { started: clock.at(call.start), ended: clock.at(call.end) };
-    // Each text is quoted once.
+    const kept = call.errors.filter(({ text }) => text && !dropped.has(text));
+    // Each text is quoted once, unless a later call can't be led to that one quote: by its call, and by its owner there when the call has several.
     const errors = call.errors.map(({ text, ...error }) => {
         if (dropped.has(text)) return tidy({ ...error, note: [error.note, "its text was left out because it's too long"].filter(Boolean).join("; ") });
-        if (text && quoted.has(text)) return tidy({ ...error, sameTextAs: quoted.get(text) });
-        if (text) quoted.set(text, call.n);
+        const quote = quoted.get(text);
+        if (quote?.found && quote.n !== call.n) return tidy({ ...error, sameTextAs: quote.n, sameTextOwner: quote.owner });
+        if (text && !quote?.found) quoted.set(text, { n: call.n, owner: kept.length > 1 ? error.owner : null, found: kept.filter(other => other.owner === error.owner).length === 1 });
         return tidy({ ...error, text });
     });
     return tidy({
@@ -368,7 +370,7 @@ function factsOf(account, calls, choices, need, given, local) {
                 model: perCall(calls, call => call.model),
                 workIqPluginVersionAtCallStart: perCall(calls, call => call.plugin),
             },
-            notKnown: gapsOf(calls, choices, quoted.size),
+            notKnown: gapsOf(calls, choices),
         }),
     };
 }
@@ -379,7 +381,7 @@ function endedOf({ plain, record, codes }, { quotes }, show) {
     return show("", said ? `${plain.replace(/\.$/, "")} (${said}).` : plain);
 }
 // What the record leaves open. A fact the person left out is never called missing.
-function gapsOf(calls, { out }, texts) {
+function gapsOf(calls, { out }) {
     const failed = calls.filter(call => isA("failure", call)), done = calls.filter(call => call.outcome === "success");
     const [unended, unknown, partial] = ["unended", "unknown", "partial"].map(outcome => calls.filter(call => call.outcome === outcome));
     const withheld = calls.filter(call => call.withheld);
@@ -389,10 +391,9 @@ function gapsOf(calls, { out }, texts) {
         [call => noStatus(call) && !noId(call), "HTTP status"],
         [call => !noStatus(call) && noId(call), "Work IQ request ID"],
     ].map(([test, words]) => [failed.filter(test), words]).filter(([own]) => own.length);
-    const beyond = texts ? `${failed.length === 1 ? "its" : "their"} recorded error${texts > 1 ? "s" : ""}` : "what's listed here";
     return [
         !calls.some(call => PROBLEMS.some(kind => isA(kind, call))) && "What looked wrong. A completed call doesn't show that the answer was right.",
-        failed.length && `Why ${callsNamed(failed)} failed, beyond ${beyond}.`,
+        failed.length && `Why ${callsNamed(failed)} failed, beyond what's listed here.`,
         withheld.length && `The recorded error text for ${callsNamed(withheld)}, which was withheld from this issue.`,
         partial.length && `Which part of ${callsNamed(partial)} didn't complete.`,
         unended.length && `Whether ${callsNamed(unended)} finished. WIRE has no recorded end for ${unended.length === 1 ? "it" : "them"}.`,
@@ -403,11 +404,13 @@ function gapsOf(calls, { out }, texts) {
 }
 
 const OWNER = { call: "The call's error", detail: "A detail of the call's error", result: "Its result's error", "result detail": "A detail of its result's error" };
-function errorText({ owner, httpStatus, code, itsErrorSays, text, sameTextAs, note }) {
+// The same owners, after "call 1's".
+const OWNED = { call: "own error", detail: "error detail" };
+function errorText({ owner, httpStatus, code, itsErrorSays, text, sameTextAs, sameTextOwner: from, note }) {
     const name = OWNER[owner] ?? `${owner[0].toUpperCase()}${owner.slice(1)}'s error`;
     const facts = [
         httpStatus && `HTTP ${httpStatus}`, code && `code ${code}`, itsErrorSays && `its error says ${itsErrorSays}`,
-        text && inQuotes(text), sameTextAs && `same text as call ${sameTextAs}`, note,
+        text && inQuotes(text), sameTextAs && `same text as call ${sameTextAs}${from ? `'s ${OWNED[from] ?? from}` : ""}`, note,
     ];
     return `${name}: ${facts.filter(Boolean).join(", ")}`;
 }
@@ -420,10 +423,11 @@ function whenText({ started, ended, firstStarted, lastStarted }) {
     return `,${to && !firstStarted ? "" : " started"} ${range}`;
 }
 const statusText = statuses => Object.entries(statuses).map(([where, status]) => `${where} ${where.endsWith("s") ? "say" : "says"} HTTP ${status}`).join("; ");
-function callText(line, title) {
+function callText(line, { title, calls }) {
     const { count: many, request, errors = [], requestIds = [] } = line, [only] = errors;
-    // A repeat of the same call that failed the same way says both once.
-    const twin = errors.length === 1 && request?.kind === "same-request" && only.sameTextAs === request.as && Object.keys(only).length === 2;
+    // A repeat of the same call that failed the same way says both once, when both errors are the calls' own.
+    const twin = errors.length === 1 && request?.kind === "same-request" && only.sameTextAs === request.as && Object.keys(only).length === 2 && only.owner === "call"
+        && calls.find(other => other.call === request.as)?.errors.some(error => error.owner === "call" && error.text);
     const category = line.wireCategory && !title.includes(line.wireCategory) ? ` (WIRE's category: ${line.wireCategory})` : "";
     const which = many ? `**Calls ${line.calls}** (${many} calls)` : `**Call ${line.call}**`;
     const facts = [
@@ -457,7 +461,7 @@ function textOf(facts) {
     return [
         `## ${facts.title}`,
         dated.filter(Boolean).join(" "),
-        `**What happened**\n${facts.calls.map(line => callText(line, facts.title)).join("\n")}`,
+        `**What happened**\n${facts.calls.map(line => callText(line, facts)).join("\n")}`,
         countedText(rest),
         facts.laterOutsideRequest,
         facts.ended && `**How it ended:** ${facts.ended}`,
