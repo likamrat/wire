@@ -258,9 +258,9 @@ function inventedChat() {
     return { events, add, read: async ({ cursor = "0" }) => { const from = Number(cursor), page = events.slice(from, from + 3); return { events: page, cursor: String(from + page.length), hasMore: from + page.length < events.length, cursorStatus: "ok" }; } };
 }
 // Each request is its calls; `record` on them changes the record they're kept in.
-async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US", { record = {}, status = {}, chat = inventedChat(), hidden = false } = {}) {
+async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US", { record = {}, status = {}, chat = inventedChat(), hidden = false, timeZone = "UTC" } = {}) {
     const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), ...record, sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls, ...calls.record }));
-    const { context } = await privateFixture(t, records), timeContext = { timeZone: "UTC", locale };
+    const { context } = await privateFixture(t, records), timeContext = { timeZone, locale };
     // Chats WIRE could read only in part, as its own check of each chat's history records them.
     if (unread.length) await replaceEvidence(context, kept => ({ records: kept, importCoverage: { counts: { includedSessions: records.length, includedProjects: 1 },
         roster: records.map(({ sourceSessionId: sessionId }) => ({ sessionId, eligible: true, scanned: true, ...(unread.includes(sessionId) && { cursor: { oversizedLines: 1 } }) })) } }));
@@ -2247,6 +2247,72 @@ test("leaving something out never makes an issue say WIRE recorded no error, and
         }
         if (statuses) for (const [format, line, expected] of [["text", listedIn(text).join("\n"), "- **Call 1**, started 6:00:00 PM: workiq-fetch /me/messages/{id} (Mail) completed. Its recorded statuses disagree: its result's fields say HTTP 200; its result's text says HTTP 503."],
             ["JSON", JSON.stringify(json(structured).calls.map(line => [line.call, line.outcome, line.statuses])), JSON.stringify([[1, "completed", statuses]])]]) if (line !== expected) wrong.push(`${row}, ${format} call line\n    says: ${line}\n    should say: ${expected}`);
+        returned.push(`######## ${row}`, copied(text), `[last line] ${said[2]}`, copied(structured), `[last line] ${said[3]}`);
+    }
+    assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
+});
+
+test("every time in an issue reads right on the clock it names, through a clock change and without a recorded start", async t => {
+    let made = 0;
+    const call = (path, startedAt, completedAt, error = null) => attempt("fetch", made++, error, { requestArgs: { entityUrls: [path] }, startedAt, completedAt });
+    // A request whose only call has no recorded start is still kept with the moment WIRE saved it.
+    const unstarted = (saved, ...calls) => Object.assign(calls, { record: { capturedAt: saved } });
+    const TITLE = path => `workiq-fetch ${path} failed (WIRE's category: Timed out)`, ERROR = "MCP error 1004: Work IQ took too long to respond";
+    const failed = (number, operation, service, times) => ({ call: number, tool: "workiq-fetch", operation, service, ...times, outcome: "failed", wireCategory: "Timed out", errors: [{ owner: "call", text: ERROR }] });
+    const completed = (number, operation, service, times) => ({ call: number, tool: "workiq-fetch", operation, service, ...times, outcome: "completed" });
+    const forward = () => [[call("/me/events", "2026-03-08T09:59:59.000Z", "2026-03-08T10:00:01.000Z", slow)]];
+    // Los Angeles moves from UTC-08:00 to UTC-07:00 on March 8, 2026 at 10:00:00Z, and back on November 1 at 09:00:00Z. Every line here is worked out by hand from the records.
+    const rows = {
+        "The clocks go forward during a call": { requests: forward(), title: TITLE("/me/events"),
+            top: "Mar 8, 2026. Times are UTC. Calls are numbered in the order they started.", clock: { date: "Mar 8, 2026", timeZone: "UTC" },
+            text: [`- **Call 1**, 9:59:59 to 10:00:01 AM: workiq-fetch /me/events (Calendar) failed. The call's error: "${ERROR}"`],
+            json: [failed(1, "/me/events", "Calendar", { started: "9:59:59 AM", ended: "10:00:01 AM" })] },
+        "Only the later call outside the request has another offset, and the first call's day in Los Angeles is a day before UTC's": {
+            requests: [[call("/me/events", "2026-03-08T02:30:00.000Z", "2026-03-08T02:30:02.000Z", slow)], [call("/me/events", "2026-03-08T10:00:04.000Z", "2026-03-08T10:00:06.000Z")]], title: TITLE("/me/events"),
+            top: "Mar 8, 2026. Times are UTC. Calls are numbered in the order they started.", clock: { date: "Mar 8, 2026", timeZone: "UTC" },
+            text: [`- **Call 1**, 2:30:00 to 2:30:02 AM: workiq-fetch /me/events (Calendar) failed. The call's error: "${ERROR}"`],
+            json: [failed(1, "/me/events", "Calendar", { started: "2:30:00 AM", ended: "2:30:02 AM" })],
+            outside: "A later matching call completed in the same chat, outside this request. It started 10:00:04 AM." },
+        "The hour that repeats in autumn, where only the second of three calls ends on the other offset": {
+            requests: [[call("/me/events", "2026-11-01T08:45:00.000Z", "2026-11-01T08:45:02.000Z", slow), call("/me/messages", "2026-11-01T08:50:00.000Z", "2026-11-01T09:15:00.000Z"),
+                call("/me/mailFolders", "2026-11-01T08:55:00.000Z", "2026-11-01T08:55:02.000Z")]], title: TITLE("/me/events"),
+            top: "Nov 1, 2026. Times are UTC. Calls are numbered in the order they started.", clock: { date: "Nov 1, 2026", timeZone: "UTC" },
+            text: [`- **Call 1**, 8:45:00 to 8:45:02 AM: workiq-fetch /me/events (Calendar) failed. The call's error: "${ERROR}"`,
+                "- **Call 2**, 8:50:00 to 9:15:00 AM: workiq-fetch /me/messages (Mail) completed.", "- **Call 3**, 8:55:00 to 8:55:02 AM: workiq-fetch /me/mailFolders (Mail) completed."],
+            json: [failed(1, "/me/events", "Calendar", { started: "8:45:00 AM", ended: "8:45:02 AM" }), completed(2, "/me/messages", "Mail", { started: "8:50:00 AM", ended: "9:15:00 AM" }),
+                completed(3, "/me/mailFolders", "Mail", { started: "8:55:00 AM", ended: "8:55:02 AM" })] },
+        "No recorded start, and an end in July": { requests: [unstarted("2026-07-02T06:30:00.000Z", call("/me/events", null, "2026-07-02T06:30:00.000Z", slow))], title: TITLE("/me/events"),
+            top: "Jul 1, 2026. Times are Los Angeles time (UTC-07:00). Calls are numbered in the order they started; those with no recorded start come last.",
+            clock: { date: "Jul 1, 2026", timeZone: "Los Angeles time (UTC-07:00)", numbering: "in the order they started; those with no recorded start come last" },
+            text: [`- **Call 1**, ended 11:30:00 PM: workiq-fetch /me/events (Calendar) failed. The call's error: "${ERROR}"`],
+            json: [failed(1, "/me/events", "Calendar", { ended: "11:30:00 PM" })] },
+        "One of two calls has no recorded start": { requests: [[call("/me/events", "2026-12-20T18:00:10.000Z", "2026-12-20T18:00:12.000Z", slow), call("/me/messages", null, "2026-12-20T18:00:05.000Z")]], title: TITLE("/me/events"),
+            top: "Dec 20, 2026. Times are Los Angeles time (UTC-08:00). Calls are numbered in the order they started; those with no recorded start come last.",
+            clock: { date: "Dec 20, 2026", timeZone: "Los Angeles time (UTC-08:00)", numbering: "in the order they started; those with no recorded start come last" },
+            text: [`- **Call 1**, 10:00:10 to 10:00:12 AM: workiq-fetch /me/events (Calendar) failed. The call's error: "${ERROR}"`, "- **Call 2**, ended 10:00:05 AM: workiq-fetch /me/messages (Mail) completed."],
+            json: [failed(1, "/me/events", "Calendar", { started: "10:00:10 AM", ended: "10:00:12 AM" }), completed(2, "/me/messages", "Mail", { ended: "10:00:05 AM" })] },
+        "Neither a start nor an end time was recorded": { requests: [unstarted("2026-07-02T06:30:00.000Z", call("/me/events", null, null, slow))], title: TITLE("/me/events"),
+            top: "Calls are numbered in the order they started; those with no recorded start come last.", clock: { numbering: "in the order they started; those with no recorded start come last" },
+            text: [`- **Call 1**: workiq-fetch /me/events (Calendar) failed. The call's error: "${ERROR}"`], json: [failed(1, "/me/events", "Calendar", {})] },
+        "As before: one offset, past midnight": { requests: [[call("/me/events", "2026-07-02T06:59:58.000Z", "2026-07-02T07:00:01.000Z", slow), call("/me/messages", "2026-07-02T07:00:05.000Z", "2026-07-02T07:00:06.000Z")]], title: TITLE("/me/events"),
+            top: "Jul 1, 2026. Times are Los Angeles time (UTC-07:00). Calls are numbered in the order they started.", clock: { date: "Jul 1, 2026", timeZone: "Los Angeles time (UTC-07:00)" },
+            text: [`- **Call 1**, 11:59:58 PM to Jul 2, 2026, 12:00:01 AM: workiq-fetch /me/events (Calendar) failed. The call's error: "${ERROR}"`,
+                "- **Call 2**, Jul 2, 2026, 12:00:05 to Jul 2, 2026, 12:00:06 AM: workiq-fetch /me/messages (Mail) completed."],
+            json: [failed(1, "/me/events", "Calendar", { started: "11:59:58 PM", ended: "Jul 2, 2026, 12:00:01 AM" }), completed(2, "/me/messages", "Mail", { started: "Jul 2, 2026, 12:00:05 AM", ended: "Jul 2, 2026, 12:00:06 AM" })] },
+        "As before: the clocks go forward during a call, with times left out": { requests: forward(), leaveOut: ["times"], title: TITLE("/me/events"), top: "Calls are numbered in the order they started.", clock: {},
+            text: ["- **Call 1**: workiq-fetch /me/events (Calendar) failed. The call's error: its text was withheld from this issue"], json: [{ ...failed(1, "/me/events", "Calendar", {}), errors: [{ owner: "call", note: "its text was withheld from this issue" }] }] },
+    };
+    const wrong = [], returned = [];
+    for (const [row, { requests, leaveOut = [], title, top, clock, text: lines, json: facts, outside }] of Object.entries(rows)) {
+        const { issue } = await routes(t, requests, undefined, undefined, undefined, undefined, undefined, { timeZone: "America/Los_Angeles" });
+        const text = (await issue(["issue"], { leaveOut })).sent, structured = (await issue(["issueJson"], { leaveOut })).sent, { date, timeZone, numbering, calls, laterOutsideRequest } = json(structured), said = titlesIn(text, structured);
+        const same = (place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
+        titledAs(title).forEach((expected, at) => same(PLACES[at], said[at], expected));
+        same("text date and zone", /^## .*\n\n(.*)$/m.exec(copied(text))?.[1], top);
+        same("JSON date and zone", { date, timeZone, numbering }, clock);
+        for (let at = 0; at < Math.max(lines.length, listedIn(text).length, calls.length); at++) { same(`text call ${at + 1}`, listedIn(text)[at], lines[at]); same(`JSON call ${at + 1}`, calls[at], facts[at]); }
+        same("text, later call outside", copied(text).split("\n").find(line => line.startsWith("A later matching")), outside);
+        same("JSON, later call outside", laterOutsideRequest, outside);
         returned.push(`######## ${row}`, copied(text), `[last line] ${said[2]}`, copied(structured), `[last line] ${said[3]}`);
     }
     assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);

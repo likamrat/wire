@@ -257,15 +257,23 @@ function outsideOf(failures, calls, clock) {
         return `A later matching ${which}call completed in the same chat, outside this request.${started ? ` It started ${started}.` : ""}`;
     }
 }
-function clocks(timeZone, first, show) {
-    const format = options => new Intl.DateTimeFormat("en-US", { timeZone, ...options });
+// One clock for every time in the issue, and the offset of each time it gave. In UTC in place of the `local` one, it's always labelled and gives no
+// time or date the local one left out.
+function clocks(timeZone, first, show, local) {
+    const format = options => new Intl.DateTimeFormat("en-US", { timeZone, ...options }), offsets = new Set();
     const day = format({ year: "numeric", month: "short", day: "numeric" }), time = format({ hour: "numeric", minute: "2-digit", second: "2-digit" });
-    const zone = timeZoneName(timeZone), offset = format({ timeZoneName: "longOffset" }).format(first ?? 0).split(", ").at(-1).replace("GMT", "UTC");
-    const onDay = value => day.format(value) === day.format(first) ? "" : `${day.format(value)}, `;
+    const zone = timeZoneName(timeZone), offsetOf = value => format({ timeZoneName: "longOffset" }).format(value).split(", ").at(-1).replace("GMT", "UTC");
+    const onDay = value => first && day.format(value) === day.format(first) ? "" : `${day.format(value)}, `;
+    const date = () => first && offsets.size && (!local || local.date()) ? show("times", day.format(first)) : null;
     return {
-        date: show("times", first && day.format(first)),
-        zone: show("times", zone === "UTC" ? zone : `${zone} (${offset})`),
-        at: value => show("times", value && `${onDay(value)}${time.format(value)}`),
+        offsets, date,
+        zone: () => !offsets.size ? null : local ? "UTC" : show("times", zone === "UTC" ? zone : `${zone} (${[...offsets][0]})`),
+        at: value => {
+            if (!value || local && !(local.at(value) && (local.date() || !onDay(value)))) return null;
+            const told = show("times", `${onDay(value)}${time.format(value)}`);
+            if (told) offsets.add(offsetOf(value));
+            return told;
+        },
     };
 }
 
@@ -330,15 +338,19 @@ function countsOf(calls) {
 }
 
 /** The one list of what happened. The JSON is this, and the text is written from it. `hidden` calls are counted instead of listed. */
-function factsOf(account, calls, choices, { single, title }, given) {
-    const show = shower(choices), clock = clocks(account.timeZone, calls[0]?.start, show), quoted = new Map(), { hidden, join } = given;
-    const lines = runsOf(calls.filter(call => !hidden.has(call.n)), single, join).map(run => lineOf(run, clock, quoted, given));
+function factsOf(account, calls, choices, need, given, local) {
+    const show = shower(choices), { hidden, join } = given, shown = calls.filter(call => !hidden.has(call.n));
+    const first = shown.map(call => call.start ?? call.end).find(Boolean), clock = clocks(local ? "UTC" : account.timeZone, first, show, local), quoted = new Map();
+    const lines = runsOf(shown, need.single, join).map(run => lineOf(run, clock, quoted, given)), outside = outsideOf(account.failures, calls, clock);
+    // One offset can't stand for times on both sides of a clock change: then it's all written again in UTC.
+    if (!local && clock.offsets.size > 1) return factsOf(account, calls, choices, need, given, clock);
     return {
         calls: lines,
         ...tidy({
-            title, date: clock.date, timeZone: clock.zone,
+            title: need.title, date: clock.date(), timeZone: clock.zone(),
+            numbering: shown.every(call => call.start) ? null : "in the order they started; those with no recorded start come last",
             notListed: countsOf(calls.filter(call => hidden.has(call.n))),
-            laterOutsideRequest: outsideOf(account.failures, calls, clock),
+            laterOutsideRequest: outside,
             ended: endedOf(account.ending, choices, show),
             setup: choices.out.has("setup") ? null : {
                 app: show("", account.app) ?? "left out",
@@ -393,7 +405,7 @@ const WHOSE = { call: "for the call", unclear: "recorded with the error, WIRE ca
 const idText = ({ owner, id }) => `Work IQ request ID ${WHOSE[owner] ?? `for ${owner}`}: ${id}`;
 function whenText({ started, ended, firstStarted, lastStarted }) {
     const from = firstStarted ?? started, to = lastStarted ?? ended, half = value => value.slice(-3);
-    if (!from) return "";
+    if (!from) return ended ? `, ended ${ended}` : "";
     const range = to ? `${half(from) === half(to) ? from.slice(0, -3) : from} to ${to}` : from;
     return `,${to && !firstStarted ? "" : " started"} ${range}`;
 }
@@ -431,7 +443,7 @@ function countedText(rest) {
 }
 function textOf(facts) {
     const rest = facts.notListed ?? [], all = [...facts.calls, ...rest].reduce((sum, line) => sum + (line.count ?? 1), 0);
-    const dated = [facts.date && `${facts.date}.`, facts.timeZone && `Times are ${facts.timeZone}.`, "Calls are numbered in the order they started."];
+    const dated = [facts.date && `${facts.date}.`, facts.timeZone && `Times are ${facts.timeZone}.`, `Calls are numbered ${facts.numbering ?? "in the order they started"}.`];
     return [
         `## ${facts.title}`,
         dated.filter(Boolean).join(" "),
@@ -448,10 +460,10 @@ const wordOf = ({ kind, ...link }) => ({ relation: RELATION[kind][0], ...link })
 const named = facts => ({ ...facts, calls: facts.calls.map(line => line.request ? { ...line, request: wordOf(line.request) } : line) });
 // One call to a line, so the JSON stays readable and short.
 function jsonOf(facts) {
-    const { title, date, timeZone, calls, ...rest } = named(facts);
+    const { title, date, timeZone, numbering, calls, ...rest } = named(facts);
     const print = facts => Object.entries(tidy(facts)).map(([key, value]) => ` ${JSON.stringify(key)}: ${JSON.stringify(value)}`);
     const lines = calls.map(line => `  ${JSON.stringify(line)}`).join(",\n");
-    const body = [...print({ title, date, timeZone }), ` "calls": [\n${lines}\n ]`, ...print(rest)];
+    const body = [...print({ title, date, timeZone, numbering }), ` "calls": [\n${lines}\n ]`, ...print(rest)];
     return `\`\`\`json\n{\n${body.join(",\n")}\n}\n\`\`\``;
 }
 
