@@ -125,26 +125,37 @@ const operationOf = call => JSON.stringify([call.tool, [...call.paths].sort(), c
 const PAGE_DETAIL = /^\$?skip(token)?$|^(next)?pagetoken$|^continuationtoken$|^cursor$|^nextlink$/i;
 function askedFor({ source }) {
     const items = Object.entries(source?.requestArgs ?? {}).filter(([name]) => !PAGE_DETAIL.test(name)).flatMap(([name, value]) => [value].flat().map(item => [name, item]));
-    return JSON.stringify(items.map(([name, item]) => {
+    const addresses = [], asks = JSON.stringify(items.map(([name, item]) => {
         const address = typeof item === "string" ? item : item?.path;
         if (typeof address !== "string" || !/^(https?:\/)?\//i.test(address)) return JSON.stringify([name, item]);
         const [, path, query] = /^(?:https?:\/\/[^/?]+)?(?:\/(?:v1\.0|beta)(?=\/))?([^?]*)\??(.*)$/is.exec(address);
+        addresses.push(path);
         const details = [...new URLSearchParams(query), ...(Array.isArray(item.query) ? item.query.map(({ key, value }) => [key, String(value ?? "")]) : [])];
         return JSON.stringify([name, path, details.filter(([key]) => !PAGE_DETAIL.test(key)).map(String).sort()]);
     }).sort());
+    return { asks, addresses };
+}
+// Whether a call's result may have indicated another page. Only a recorded "no marker" says it didn't, or a failure without a marker.
+const mayPoint = call => pointsOn(call) || call.fetchPattern?.nextPage?.status !== "absent" && call.outcome !== "failure";
+// Whether a page request could follow a call WIRE's reading doesn't link it to. A missing start or end says nothing about their order.
+function mayLead(other, call) {
+    if (other === call || other.tool !== call.tool || !mayPoint(other) || other.start && other.n > call.n || other.end > call.start) return false;
+    if (other.addresses.length && call.addresses.length) return other.addresses.some(path => call.addresses.includes(path));
+    if (other.paths.length && call.paths.length) return other.paths.some(path => !path?.startsWith("/") || call.paths.includes(path));
+    return other.paths.length !== call.paths.length || other.asks === call.asks || [other.asks, call.asks].includes("[]");
 }
 // The earlier call a call relates to. A match read from missing details isn't a match, nor is one for another operation. `before` are the
 // calls WIRE's reading links it to, one after the other.
-function relationTo(call, earlier, before) {
+function relationTo(call, earlier, before, calls) {
     const { basis, earlierPage } = call.fetchPattern.repeat, forPage = !SAME.has(basis) && basis !== "changed-request";
     if (!forPage && operationOf(call) !== operationOf(earlier)) return undefined;
     const saved = [call, earlier].every(item => Object.keys(item.source?.requestArgs ?? {}).length);
     if (!saved) return { kind: "unsaved", as: earlier.n, because: "request details weren't saved for both" };
-    // A page is placed after a call only when every earlier one asked for the same thing. A call without the marker, or still running, isn't the one
-    // it follows while another one's marker has no page after it.
+    // A page is placed after a call only when every earlier one asked for the same thing and no unlinked one could lead to it. A call without the
+    // marker, or still running, isn't the one it follows while another one's marker has no page after it.
     const followed = new Set(before.filter(other => PAGING.has(other.relation?.kind)).map(other => other.relation.as));
-    const open = ["no-next-page-marker", "overlapping"].includes(basis) && before.some(other => other !== earlier && pointsOn(other) && !followed.has(other.n));
-    if (forPage && (open || before.some(other => other.asks !== call.asks))) return { kind: "unplaced" };
+    const open = ["no-next-page-marker", "overlapping"].includes(basis) && before.some(other => other !== earlier && mayPoint(other) && !followed.has(other.n));
+    if (forPage && (open || before.some(other => other.asks !== call.asks) || calls.some(other => other.linked !== before && mayLead(other, call)))) return { kind: "unplaced" };
     if (RELATION[basis]) return { kind: basis, as: SAME.has(basis) ? earlier.root : earlier.n };
     const because = UNSURE[basis] ?? UNSURE[earlierPage?.reason ?? earlierPage?.status] ?? "its page information wasn't available";
     return { kind: "unsure", as: earlier.n, because };
@@ -154,14 +165,13 @@ function numbered(given) {
     const instant = value => Number.isFinite(Date.parse(value)) ? new Date(value) : null;
     const calls = given.map(call => ({ ...call, start: instant(call.startedAt), end: instant(call.source?.completedAt) }))
         .sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity) || (a.source?.order ?? 0) - (b.source?.order ?? 0) || a.place - b.place)
-        .map((call, at) => ({ ...call, n: at + 1 }));
-    const byId = new Map(calls.map(call => [call.toolCallId, call])), linked = new Map();
+        .map((call, at) => ({ ...call, n: at + 1, ...askedFor(call) }));
+    const byId = new Map(calls.map(call => [call.toolCallId, call]));
     for (const call of calls) {
         const earlier = byId.get(call.fetchPattern?.repeat?.of), conflict = call.source?.resultEvidence?.statusConflict;
-        const before = linked.get(earlier) ?? [];
-        call.asks = askedFor(call);
-        if (earlier) call.relation = relationTo(call, earlier, before);
-        linked.set(call, before);
+        const before = earlier?.linked ?? [];
+        if (earlier) call.relation = relationTo(call, earlier, before, calls);
+        call.linked = before;
         before.push(call);
         const repeats = SAME.has(call.relation?.kind);
         call.root = repeats ? call.relation.as : call.n;
