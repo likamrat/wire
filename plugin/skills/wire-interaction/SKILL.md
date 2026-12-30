@@ -15,7 +15,7 @@ Answer about one recorded request. A failure can identify it without being the q
 
 - **Ask the WIRE agent** requests a general review. Read its `interactionId` once with `wire_get_interaction`. Use `wire-diagnostic` for all listed problems together. With none listed, describe the interaction. Don't reopen the canvas.
 - "This card", "this", "on the canvas" with nothing named: use `wire_current_view` first. Take the focused card or the single problem card it identifies. If it offers choices, ask with `ask_user` before reading. Pass the selected `record` to `wire_get_interaction`.
-- A date and time ("my 9 AM request"): `wire_current_view` if the panel is open; otherwise ask for a word from the request and use `wire-search`. Don't scan whole periods to find it.
+- A request by its time ("my 9 AM request"), whatever the panel shows: `wire_get_interaction` with `at`. One match is the request. If it gives choices, ask with `ask_user`, then use its `next`.
 
 Use `wire-diagnostic` for failure details, diagnosis or general problem reviews. Stay here if a failure only identifies the request. Pass only requested `about` topics. Give the fact, matching evidence and link, not a diagnosis. Keep `failureContext` whole once. Follow-ups keep the subject unless the user changes it.
 

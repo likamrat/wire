@@ -877,7 +877,7 @@ function shareOfAll(count, whole) {
 }
 // Failed calls listed by model: how many calls they're out of, from the same read before its failure filter. Nothing unless every count agrees.
 export const allOutcomes = Symbol("the calls of every outcome behind a failed-calls view");
-const unopened = Symbol("the answer without how its request was found");
+const unopened = Symbol("the answer without how its request was found"), byTime = Symbol("this request was found by its time, which opens the answer");
 function failedOutOf(input, result, reading) {
     const base = result[allOutcomes], failed = result.totals?.calls, whole = value => Number.isSafeInteger(value) && value > 0;
     if (!base || (input.layer ?? "tool") !== "tool" || input.bucket || input.dimension || input.about === "timing" || result.hidden || result.asked || result.widened || (result.countUnit ?? "Work IQ tool calls") !== "Work IQ tool calls"
@@ -2357,7 +2357,7 @@ const REJECTIONS = {
     interaction_hidden: [],
     compare_unsupported_dimension: ["See how each response model's interactions changed over time with WIRE Trends' models measure (wire_trends, measures [\"models\"])",
         "Compare the tools or services those requests used with wire_compare"],
-    interaction_not_found: ["Find it by its date with wire_find_failures, or by words from it with wire_search"],
+    interaction_not_found: ["Find it by its time with wire_get_interaction and `at`, or by words from it with wire_search"],
     call_not_found: ["Read the whole interaction with wire_get_interaction"],
     draft_exists: ["Add to that draft by its id"],
     draft_not_found: ["List the drafts with wire_report_drafts"],
@@ -4090,10 +4090,10 @@ export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     if (["wire_find_failures", "wire_query"].includes(tool) && typeof result.unreadChats === "string") result = { ...result, unreadChats: namedUnread(result) };
     const responseType = result.responseType ?? "value";
-    // How a request was found by its time opens its facts, or their ready text, and never closes the reply.
+    // How a request was found by its time opens its facts, its failures' lines or its ready text, and never closes the reply.
     if (result.foundBy) {
-        const { foundBy, ...rest } = result, answer = guide(tool, input, rest), { answerBlock, opening, present = "" } = answer;
-        return { ...answer, [unopened]: answer, ...(answerBlock ? { answerBlock: `${foundBy}\n\n${answerBlock}` }
+        const { foundBy, ...rest } = result, answer = guide(tool, input, { ...rest, [byTime]: true }), { answerBlock, opening, present = "" } = answer;
+        return { ...answer, [unopened]: answer, ...(answerBlock && !answer.parts ? { answerBlock: `${foundBy}\n\n${answerBlock}` }
             : { opening: [foundBy, opening].filter(Boolean).join(" "), present: `Start with \`opening\` as written. ${present}` }) };
     }
     if (result.issue) return result;
@@ -4288,7 +4288,7 @@ export function guide(tool, input, result) {
         ...(failed && { answerBlock: failed.answerBlock, parts: failed.parts, ...(opening && { opening }), ...(whereLine && { whereLine }), ...(askedLines && { askedLines }), ...(failed.more && { more: failed.more, otherParts: failed.otherParts }), ...(failed.pages && { pages: failed.pages }), mustContain: failed.mustContain, ...(week && { partsReading: weekLead }),
             answer: (laterPage ? `Required: these are more failure groups (part ${result.pages.page} of ${result.pages.of}) for the failures answer you're writing: add each entry in \`otherParts\`, its line written whole, after the lines you already have, in order. `
                 : (week ? "Required when explaining failures: write the reply yourself, opening with `partsReading` as written: it is the whole reading line (how you read the period, what it had, and that the parts are the other reading, the last 7 days), so the reading isn't stated again. "
-                : opening ? "Required: start with `opening` as written. " : "Required: lead with anything the question asks that no line in `parts` gives (such as the request's calls, its chat, a yes or no, or what matters most), however long that is; each failure's own facts stay in its line. When the lines answer all of it, open with the first one. ") + (whereLine && !single ? "Then `whereLine` as written. " : "") + (opening || week ? "Then each" : "Write each") + " entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own: WIRE's kind of failure is never contradicted. With `otherParts`, every entry under a short heading, its line written whole, the same way. " + (whereLine && single ? `Then \`whereLine\` as written${chartBlock ? ", then `chartBlock`" : ""}. ` : ""))
+                : opening ? "Required: start with `opening` as written. " : `Required: ${result[byTime] ? "start with \`opening\` as written, then give" : "lead with"} anything the question asks that no line in \`parts\` gives (such as the request's calls, its chat, a yes or no, or what matters most), however long that is; each failure's own facts stay in its line. ${result[byTime] ? "" : "When the lines answer all of it, open with the first one. "}`) + (whereLine && !single ? "Then `whereLine` as written. " : "") + (opening || week ? "Then each" : "Write each") + " entry in `parts`, in order, as its `line` written whole, one per failure, never merged, shortened, put in your own words or re-tabulated into a table of your own: WIRE's kind of failure is never contradicted. With `otherParts`, every entry under a short heading, its line written whole, the same way. " + (whereLine && single ? `Then \`whereLine\` as written${chartBlock ? ", then `chartBlock`" : ""}. ` : ""))
                 + (result.pages?.next ? `Before replying, call wire_find_failures again with the same input and page ${result.pages.next}, and so on until a result has no pages.next, and write every part's lines in this same reply. ` : "Then `more`'s link to all of them when given. Never say groups are left out or only in WIRE. ")
                 + (structured ? "Put any offer before the final JSON block; nothing follows it. " : laterPage ? (result.pages?.next ? "" : "Then the first part's `nextBlock` as written. ") : "Then `nextBlock` as written. ")
                 + "Add no cause of your own: the recorded error is all WIRE knows about why. No remark on what WIRE didn't compare or return (no \"WIRE didn't compare this period with an earlier one\"). No section that goes over the groups again (what each one means, a table of them) and no glossary of terms or codes: each line already says it." }),

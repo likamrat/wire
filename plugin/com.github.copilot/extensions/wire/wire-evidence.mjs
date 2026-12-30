@@ -2,6 +2,7 @@ import { denial, entriesInOrder, entryErrors, entryFacts, errorIn, inRoomOf, kep
 import { ADVICE, ALL_PAGES, allOutcomes, asBefore, callTiming, callTimings, cutoffCounts, dayLabel, ENDING, entryNote, entryNoteOf, failureTotals, failuresByReason, groupAdvice, groupWords, historyOf, holdsErrors, messageStatusOf, missingText, MORE, movedOn, overviewSizes, periodLabel, rateComparison, REASON_CODES, reasonLines, requestedDays, returnedEntries, returnedFacts, saidOf, selectedFailureFor, SILENT, singleFailureGroup, spanEnds, splitBucket, supportError, supportList, SURFACES, timeZoneName, UNCOUNTED, withCompletion, WORDS, yearLong, zonedTime } from "./wire-guidance.mjs";
 // Read access to WIRE's recorded evidence for the WIRE agent's tools.
 // WIRE applies dates, access rules and counts; this module only reshapes its answer.
+import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +27,7 @@ const WORKIQ_SETUP = /\bwork ?iq\b[^.?!]*\b(versions?|address(es)?|endpoints?|ur
 // How often, and for how long, a search retired by new activity is asked again before saying it couldn't finish.
 const SEARCH_ASKS = 10, SEARCH_RETRY_MS = 90000;
 
+const CHOOSE = "Ask which one with ask_user: `opening`, then each choice's `label` with its link (`evidenceUrl`) on its own line, and the labels as options. Say nothing else about any request, and never pick one yourself. Then call wire_get_interaction with the chosen one's `next`, exactly as given. If you can't ask, that question is your whole reply.";
 export class WireToolError extends Error {
     constructor(code, message) { super(message); this.code = code; }
 }
@@ -177,7 +179,8 @@ export function calendarWeek(name, input, words, evidence) {
         failedAsked: ["failures", "failureRate"].includes(input.splitMeasure) || flags.failedAsked } : {};
     const merged = { ...read, ...flags, ...kind, ...measure };
     for (const key of Object.keys(flags)) if (merged[key] === undefined) delete merged[key];
-    return merged;
+    // The topics as given, for a read that has to be made again once a request is chosen.
+    return name === "wire_get_interaction" ? Object.defineProperty(merged, "asked", { value: input.asked, enumerable: false }) : merged;
 }
 function readWords(name, input, words, evidence) {
     if (name === "wire_save_findings_deck" && /\b(power\s?point|pptx?)\b/i.test(words ?? "")) return { ...input, powerPointAsked: true };
@@ -810,7 +813,7 @@ function cardTime(snapshot, scenario, own, contextAsked = false) {
             // Who sent the prompt, as the request line and the reader say it: a question about when or how big it was can also ask who sent it.
             author,
             // The chat as the request line says it. The names WIRE stores for a missing or withheld name aren't one.
-            chat: [!/^(?:Copilot )?chat name (?:not recorded|withheld)$/i.test(scenario.sourceSessionName) && chat, surface].filter(Boolean).join(", ") || null,
+            chat: [!NO_CHAT_NAME.test(scenario.sourceSessionName) && chat, surface].filter(Boolean).join(", ") || null,
             promptSize: size ? { state: size.state, characters: size.characters ?? null, bytes: size.bytes ?? null, ...(size.typed === false && { typed: false }) } : null,
             promptRecordedAt: index === 0 ? when : null, cardTimeSource: ["prompt", "first timed call", "capture"][index] ?? null,
             association: scenario.promptAssociation ?? null, chatOrigin: chatOrigin(scenario),
@@ -830,6 +833,13 @@ function chatOrigin(scenario) {
     const qualified = /^(cli-windows|cli-wsl)\./.exec(scenario.sourceSessionId ?? "")?.[1];
     if (scenario.sourceOrigin === undefined) return qualified ?? "app";
     return Object.hasOwn(SURFACES, scenario.sourceOrigin) && (!qualified || qualified === scenario.sourceOrigin) ? scenario.sourceOrigin : null;
+}
+const NO_CHAT_NAME = /^(?:Copilot )?chat name (?:not recorded|withheld)$/i;
+// What tells one request from another at the same time: its chat's own name, never WIRE's words for a missing one or the chat's ID, then its first calls by service.
+function choiceOf(scenario, named, calls) {
+    const name = named ? String(scenario.sourceSessionName ?? "").replace(/\s+/g, " ").trim() : "", own = name && !NO_CHAT_NAME.test(name) && ![scenario.sourceSessionId, chatOf(scenario)?.split("\n")[1]].includes(name);
+    const names = [...new Set(calls.map(({ tool, endpoint, serviceReading: reading }) => { const what = [tool, endpoint?.path].filter(Boolean).join(" "); return reading?.services?.length ? `${reading.label} (${what})` : what; }))];
+    return [own && `"${name.length > 60 ? `${name.slice(0, 60).replace(/\s+\S*$/, "")}…` : name}" chat`, `${names.slice(0, 2).join(", ")}${names.length > 2 ? ` and ${names.length - 2} more` : ""}`].filter(Boolean).join(" · ");
 }
 function chatOf(item) {
     const origin = chatOrigin(item);
@@ -2348,19 +2358,26 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return scenario;
     }
 
-    // The one visible request asked, or with a Work IQ call started, at the time a person gave: each counts once, and none is picked from several.
-    // When a call ended, another message was sent or WIRE saved the request is never its time.
-    function requestAt(snapshot, at) {
+    // The one visible request asked, or with a Work IQ call started, at the time a person gave. Several are offered, newest first, ten at a time, and none is picked.
+    // Each counts once. When a call ended, another message was sent or WIRE saved the request is never its time.
+    function requestAt(snapshot, { at, asked: about, include }) {
         const time = timeAsked(at, snapshot.context.timeZone);
         if (!time) return null;
         const { scenarios = [], analytics } = snapshot.data, hidden = hiddenIds(snapshot.data), rows = Map.groupBy(analytics?.calls ?? [], row => row.scenarioId);
         const matches = scenarios.filter(item => rows.has(item.scenarioId) && !hidden.has(item.scenarioId)).map(scenario => {
-            const asked = scenario.userPrompt?.sourceTimestamp;
-            return { scenario, prompt: time.includes(asked) && visibleMessages(snapshot.data, scenario)(scenario.userPrompt) ? asked : null,
-                started: rows.get(scenario.scenarioId).map(row => row.startedAt).filter(time.includes) };
-        }).filter(match => match.prompt || match.started.length);
-        if (matches.length === 1) return { scenario: matches[0].scenario, foundBy: time.found(matches[0]) };
-        return { question: { responseType: "clarification", reply: "Post `opening` as your reply, as written, and stop. Say nothing else about any request.", opening: matches.length ? time.several(matches.length) : time.none } };
+            const visible = visibleMessages(snapshot.data, scenario)(scenario.userPrompt), asked = visible && Number.isFinite(Date.parse(scenario.userPrompt?.sourceTimestamp)) ? scenario.userPrompt.sourceTimestamp : null;
+            const calls = rows.get(scenario.scenarioId).toSorted((a, b) => String(a.startedAt ?? "").localeCompare(String(b.startedAt ?? ""))), matching = calls.filter(row => time.includes(row.startedAt)), prompt = time.includes(asked) ? asked : null;
+            return { scenario, asked, prompt, started: matching.map(row => row.startedAt), when: Date.parse(prompt ?? matching[0]?.startedAt), tells: choiceOf(scenario, visible, prompt ? calls : matching) };
+        }).filter(match => match.when).sort((a, b) => b.when - a.when || (a.scenario.scenarioId < b.scenario.scenarioId ? -1 : 1));
+        const many = matches.length, list = createHash("sha256").update(JSON.stringify(matches.map(match => match.scenario.scenarioId))).digest("hex").slice(0, 12), from = (time.page - 1) * 10, shown = matches.slice(from, from + 10);
+        const topics = { ...(about?.length && { about }), ...(include && { include }) }, question = (opening, choices) => ({ question: { responseType: "clarification", reply: choices ? CHOOSE : "Post `opening` as your reply, as written, and stop. Say nothing else about any request.", opening, ...(choices && { choices }) } });
+        // A page goes on with the list it came from or not at all: a request saved or hidden since would be missed, or another one taken for it.
+        if (time.list && (time.list !== list || !from || !shown.length)) return question(time.stale, [{ label: "Start again", next: { at: time.first, ...topics } }]);
+        if (many === 1) return { scenario: matches[0].scenario, foundBy: time.found(matches[0]) };
+        if (!many) return question(time.none);
+        return question(time.several(many, from + 1, from + shown.length), [
+            ...shown.map((match, index) => ({ label: `${from + index + 1}. ${time.choice(match)} · ${match.tells}`, evidenceUrl: evidenceUrl(snapshot.origin, match.scenario), next: { record: match.scenario.interactionBookmark, ...topics } })),
+            ...(from + shown.length < many ? [{ label: "None of these. Show more.", next: { at: `${time.first} page ${time.page + 1} of ${list}`, ...topics } }] : [])]);
     }
 
     const tools = {
@@ -2621,7 +2638,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
 
         async getInteraction(input, callId) {
             const { interactionId, record, latest, previousOf, inChat, at, workIqAsked, experimentAsked, effortAsked, tokensAsked } = input;
-            const snapshot = await read(), timed = at && requestAt(snapshot, at);
+            const snapshot = await read(), timed = at && requestAt(snapshot, input);
             if (timed?.question) return timed.question;
             const all = snapshot.data.analytics?.calls ?? [];
             // The newest visible interaction with Work IQ calls, by the time its card shows, for "my last Work IQ request".
@@ -3300,7 +3317,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     matches: lines.slice(0, shown),
                     omitted: Math.max(0, lines.length - shown),
                     ...(hiding && { hidden: { some: true, note: "Some activity is hidden in WIRE, and it and saved reports and comparisons aren't searched while any card is hidden. Say that some activity is hidden and wasn't searched; nothing about it, and don't suggest restoring it." } }),
-                    ...(!visibleHits.length && { note: `WIRE's Search found no ${hiding ? "visible " : ""}match for this exact text. Say so plainly; don't look for it outside WIRE. For a card the user can see, use wire_current_view; otherwise offer wire_find_failures by date or tool.` }),
+                    ...(!visibleHits.length && { note: `WIRE's Search found no ${hiding ? "visible " : ""}match for this exact text. Say so plainly; don't look for it outside WIRE. For a card the user can see, use wire_current_view; otherwise offer to find a request by its time (wire_get_interaction with \`at\`) or failures by date or tool (wire_find_failures).` }),
                 };
             });
         },

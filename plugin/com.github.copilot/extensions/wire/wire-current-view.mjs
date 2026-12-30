@@ -53,7 +53,7 @@ export function createCurrentView({ evidence, findWire, hiddenCards = null, now 
         // "This card": the interaction open in the reader, else the card the user last clicked or
         // focused, else the one card on screen with problems; several become a choice list.
         async describe() {
-            if (!current) return { open: false, note: `The WIRE panel hasn't reported a page in this conversation, so WIRE can't tell which card the user means. ${ROUTE} Say plainly that WIRE can't see the card, then find it in WIRE: if the user gave a date or time, use wire_find_failures for that day and match the card's time (recorded); otherwise ask for the card's date and time. Don't ask for a link, and don't look for it outside WIRE.` };
+            if (!current) return { open: false, note: `The WIRE panel hasn't reported a page in this conversation, so WIRE can't tell which card the user means. ${ROUTE} Say plainly that WIRE can't see the card, then find it in WIRE: use wire_get_interaction with \`at\` for the time the user gave, or ask for the card's date and time. Don't ask for a link, and don't look for it outside WIRE.` };
             const wire = await findWire().catch(() => null);
             const page = current.view.slice(1).split("?")[0];
             const result = { open: true, page: PAGE_NAMES[page] ?? page, view: current.view, ...(wire && { url: `${wire.origin}${current.view}` }), shownSince: current.since, reportedAt: current.at };
@@ -62,7 +62,7 @@ export function createCurrentView({ evidence, findWire, hiddenCards = null, now 
             const records = [...new Set([current.focused, ...shown].filter(Boolean))];
             let cards;
             try { cards = await evidence.cards(records); }
-            catch { return { ...result, cards: null, note: `WIRE couldn't read the cards on screen right now. ${ROUTE} Ask the user which card by its recorded date and time, or use wire_find_failures.` }; }
+            catch { return { ...result, cards: null, note: `WIRE couldn't read the cards on screen right now. ${ROUTE} Ask the user for the card's recorded date and time, then use wire_get_interaction with \`at\`.` }; }
             const found = cards.filter(card => card.found !== false && !card.hidden);
             if (current.focused && cards.some(card => card.record === current.focused && card.hidden)) {
                 return { ...result, cards: [], note: "The card the user has open or last clicked is hidden in WIRE. Say only that it's hidden: don't describe, quote or summarize it, and don't suggest restoring it." };
@@ -73,8 +73,8 @@ export function createCurrentView({ evidence, findWire, hiddenCards = null, now 
             const note = focused ? `"This card" is the ${current.record ? "interaction open in the WIRE reader" : "card the user last clicked or focused"}. ${ROUTE} Use wire_get_interaction (record). In general reviews cover all problems together.`
                 : withProblems.length === 1 ? `One card ${where} has problems, so that's the card. ${ROUTE} Use wire_get_interaction (record). In general reviews cover all problems together.`
                     : withProblems.length > 1 ? `Several cards ${where} have problems. ${ROUTE} Ask the user which one with ask_user, offering exactly these cards as choices (recorded time, problems, tools). Don't ask for a link.`
-                        : visible.length ? `No card ${where} has a problem. ${ROUTE} Say so, and offer to look further with wire_find_failures.`
-                            : `No cards are on screen. ${ROUTE} Ask which date or tool to look at, then use wire_find_failures.`;
+                        : visible.length ? `No card ${where} has a problem. ${ROUTE} Say so, and offer to find a request by its time (wire_get_interaction with \`at\`) or failures (wire_find_failures).`
+                            : `No cards are on screen. ${ROUTE} Ask what to look for: a request by its time (wire_get_interaction with \`at\`), or failures by date or tool (wire_find_failures).`;
             return { ...result, ...(focused && { focused }), cards: visible, cardsWithProblems: withProblems.length, note,
                 ...(!focused && withProblems.length > 1 && { responseType: "clarification",
                     options: withProblems.map(card => `${card.recorded ?? "Card"} · ${card.problems} ${card.problems === 1 ? "problem" : "problems"} · ${(card.problemTools ?? []).join(", ")}`) }) };

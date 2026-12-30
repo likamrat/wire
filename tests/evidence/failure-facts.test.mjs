@@ -259,13 +259,14 @@ function inventedChat() {
 }
 // Each request is its calls; `record` on them changes the record they're kept in.
 async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US", { record = {}, status = {}, chat = inventedChat(), hidden = false, timeZone = "UTC", found = [] } = {}) {
-    const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), ...record, sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls, ...calls.record }));
+    const recordOf = (calls, index) => ({ ...fixture(`request-${index}`), ...record, sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls, ...calls.record }), records = requests.map(recordOf);
     const { context } = await privateFixture(t, records), timeContext = { timeZone, locale };
     // Chats WIRE could read only in part, as its own check of each chat's history records them.
     if (unread.length) await replaceEvidence(context, kept => ({ records: kept, importCoverage: { counts: { includedSessions: records.length, includedProjects: 1 },
         roster: records.map(({ sourceSessionId: sessionId }) => ({ sessionId, eligible: true, scanned: true, ...(unread.includes(sessionId) && { cursor: { oversizedLines: 1 } }) })) } }));
-    const snapshot = change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all", ...dates }, limit: 100, timeContext }));
-    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: new Set(hidden ? snapshot.scenarios.map(item => item.cardVisibilityRef) : []), unknown: false }), readChat: chat.read,
+    const published = async () => change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all", ...dates }, limit: 100, timeContext })), snapshot = await published();
+    // `hidden`: true for every card, or a set of cards that can change between questions.
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: hidden instanceof Set ? hidden : new Set(hidden ? snapshot.scenarios.map(item => item.cardVisibilityRef) : []), unknown: false }), readChat: chat.read,
         fetchImpl: async url => url.endsWith("/api/search/events") ? new Response([{ event: "connected" }, { event: "results", requestId: 1, matches: { total: found.length, hits: found } }, { event: "status", requestId: 1, state: "complete" }].map(event => `${JSON.stringify(event)}\n`).join(""))
             : Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : url.endsWith("/api/collection/status") ? status : {}) });
     const day = { from: "2026-12-20", to: "2026-12-20" };
@@ -282,6 +283,8 @@ async function routes(t, requests, change = snapshot => snapshot, chatOf = () =>
     const results = createRecordedResults({ screen: true }), first = snapshot.scenarios.find(item => item.scenarioId === "request-0");
     const failed = first.toolCalls.filter(item => item.toolSucceeded === false);
     return { snapshot, evidence, results, day, failed, guard, ask,
+        // What WIRE reads next, once it has saved these requests too.
+        refresh: async more => { await replaceEvidence(context, (kept, importCoverage) => ({ records: [...kept, ...more.map((calls, index) => recordOf(calls, kept.length + index))], importCoverage })); Object.assign(snapshot, await published()); },
         // `recorded`: what the chat's record holds for this call, when it isn't what WIRE received.
         chat, issue: async (about, more = {}, recorded = args => args) => {
             const args = { interactionId: "request-0", about, ...more }, { id } = chat.add("tool.execution_start", { toolName: "wire_get_interaction", arguments: recorded(args) });
@@ -2577,14 +2580,17 @@ test("leaving something out never changes which calls an issue compares, or whos
     assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
 });
 
-test("a request is found by its date and time, whatever its calls recorded, and only by a time that is its own", async t => {
+test("a request is found by its date and time, whatever its calls recorded, only by a time that is its own, and never picked from several", async t => {
     // March 3, 2026, in Los Angeles, eight hours behind UTC: 17:00 UTC is 9:00 AM. Every expected line is worked out by hand from the records.
-    const utc = time => `2026-03-03T${time}.000Z`, words = question => question.replace("{at}", "on March 3");
+    const utc = time => `${time.includes("T") ? time : `2026-03-03T${time}`}.000Z`, words = question => question.replace("{at}", "on March 3");
     let made = 0;
     const call = (path, start, end, error = null) => attempt("fetch", made++, error, { requestArgs: { entityUrls: [path] }, startedAt: start && utc(start), completedAt: utc(end), durationMs: start ? Date.parse(utc(end)) - Date.parse(utc(start)) : null });
     const asked = (time, calls, more) => Object.assign(calls, { record: { capturedAt: utc("23:00:00"), followUpPrompts: [], ...(time && { userPrompt: { ...fixture().userPrompt, text: `Invented request at ${time}`, sourceEventId: `prompt-${time}`, sourceTimestamp: utc(time) } }), ...more } });
     const LIMIT = "WIRE records what Copilot did in this request (the skills it loaded and the Work IQ calls it made, in order), not the model's reasoning or why it chose to call Work IQ.", NEXT = "Nearest following user message only; follow-up relationship inferred, not confirmed.";
     const older = () => asked("16:49:00", [call("/me/messages", "16:50:00", "17:00:05")]), nine = () => asked("17:00:20", [call("/me/calendarView", "17:01:02", "17:01:05")]), late = () => [asked("17:52:10", [call("/me/events", "17:52:15", "17:52:17")])];
+    // Newer requests that no question here is about, and one from that evening.
+    const newer = () => asked("22:00:00", [call("/me/events", "22:00:05", "22:00:06")]), evening = () => asked("2026-03-04T05:04:12", [call("/me/events", "2026-03-04T05:04:20", "2026-03-04T05:04:22")]), nextDay = () => asked("2026-03-04T18:00:00", [call("/me/drives", "2026-03-04T18:00:05", "2026-03-04T18:00:06")]);
+    const EVENING = { asked: "9:04 PM", text: "Invented request at 2026-03-04T05:04:12", calls: [["/me/events", "9:04:20 PM", "2 s"]] };
     const NINE = { request: 1, asked: "9:00 AM", text: "Invented request at 17:00:20", calls: [["/me/calendarView", "9:01:02 AM", "3 s"]] };
     const missed = (minute, hour) => `WIRE found no visible request asked, or Work IQ call started, at ${minute} on Mar 3, 2026, Los Angeles time, in the times it could use. Should it check the whole hour, ${hour}?`;
     const rows = {
@@ -2600,32 +2606,72 @@ test("a request is found by its date and time, whatever its calls recorded, and 
         "11. Only the next message, a call's end and WIRE's saved time are at 11:11": { at: "2026-03-03 11:11 AM", never: /10:50|11:11:|19:11|\/me\/(?:messages|contacts)/, opens: missed("11:11 AM", "11:00 to 11:59 AM"),
             requests: [asked("18:50:00", [call("/me/messages", "18:50:10", "19:11:20")], { capturedAt: utc("19:11:40"), followUpPrompts: [{ ...fixture().followUpPrompts[0], sourceEventId: "prompt-next", sourceTimestamp: utc("19:11:30"), association: NEXT }] }),
                 asked(null, [call("/me/contacts", null, "19:11:45")], { capturedAt: utc("19:11:50") })] },
+        "Gap 1 and 2. Only its later calls start at 9:04, and another request is newer": { at: "2026-03-03 9:04 AM",
+            requests: [asked("16:40:00", [call("/me/messages", "16:41:00", "16:41:02"), call("/me/calendarView", "17:04:10", "17:04:12"), call("/me/contacts", "17:04:20", "17:04:23"), call("/me/people", "17:04:50", "17:04:54")]), newer()],
+            picked: { request: 0, asked: "8:40 AM", text: "Invented request at 16:40:00", calls: [["/me/messages", "8:41:00 AM", "2 s"], ["/me/calendarView", "9:04:10 AM", "2 s"], ["/me/contacts", "9:04:20 AM", "3 s"], ["/me/people", "9:04:50 AM", "4 s"]] },
+            opens: "3 of this request's Work IQ calls started, the first at 9:04:10 AM and the last at 9:04:50 AM on Mar 3, 2026, Los Angeles time. It's the only visible request WIRE found for 9:04 AM." },
+        // Three starts, two requests. The newest comes first, as in WIRE's other lists.
+        "2. Asked at 11:08 with two calls at 11:11, and asked at 11:11 with a call at 11:14": { at: "2026-03-03 11:11 AM", opens: "WIRE found 2 visible requests for 11:11 AM on Mar 3, 2026, Los Angeles time. Which one do you mean?",
+            requests: [asked("19:08:20", [call("/me/messages", "19:11:02", "19:11:04"), call("/me/calendarView", "19:11:30", "19:11:33")]), asked("19:11:40", [call("/me/contacts", "19:14:05", "19:14:07")]), newer()],
+            choices: [["1. Asked at 11:11:40 AM · People (workiq-fetch /me/contacts)", { request: 1, asked: "11:11 AM", text: "Invented request at 19:11:40", calls: [["/me/contacts", "11:14:05 AM", "2 s"]] }],
+                ["2. Asked at 11:08:20 AM; 2 calls started at 11:11:02 and 11:11:30 AM · Mail (workiq-fetch /me/messages), Calendar (workiq-fetch /me/calendarView)", { request: 0, asked: "11:08 AM", text: "Invented request at 19:08:20", calls: [["/me/messages", "11:11:02 AM", "2 s"], ["/me/calendarView", "11:11:30 AM", "3 s"]] }]] },
+        "6. 9:04 without AM or PM, and only a request at 9:04 PM": { at: "2026-03-03 9:04", requests: [evening(), nextDay()], picked: { request: 0, ...EVENING },
+            opens: "This request was asked at 9:04:12 PM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:04 AM or 9:04 PM." },
+        // The morning one's first call is at 9:02, so the call a choice names is the one that started at 9:04.
+        "6. 9:04 without AM or PM, and a request at each": { at: "2026-03-03 9:04", opens: "WIRE found 2 visible requests for 9:04 AM or 9:04 PM on Mar 3, 2026, Los Angeles time. Which one do you mean?",
+            requests: [asked("17:02:00", [call("/me/contacts", "17:02:05", "17:02:06"), call("/me/messages", "17:04:30", "17:04:32")]), evening(), nextDay()],
+            choices: [["1. Asked at 9:04:12 PM · Calendar (workiq-fetch /me/events)", { request: 1, ...EVENING }],
+                ["2. Asked at 9:02:00 AM; 1 call started at 9:04:30 AM · Mail (workiq-fetch /me/messages)", { request: 0, asked: "9:02 AM", text: "Invented request at 17:02:00", calls: [["/me/contacts", "9:02:05 AM", "1 s"], ["/me/messages", "9:04:30 AM", "2 s"]] }]] },
     };
     const wrong = [], returned = [], linkOf = (read, id) => `http://wire.invalid/request?record=${read.snapshot.scenarios.find(item => item.scenarioId === `request-${id}`).interactionBookmark}`;
     const same = (row, place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
     // Two questions about one request: what it did, which gives its facts, and why it called Work IQ, which gives a ready text and a closing line.
-    const both = async (row, read, pick, { request, asked: when, text, calls }, opens) => {
+    const both = async (row, read, pick, { request, asked: when, text, calls, day = "Mar 3" }, opens) => {
         const facts = (await read.ask("wire_get_interaction", pick, words("What did my request {at} do?"), "getInteraction")).sent, ready = (await read.ask("wire_get_interaction", { ...pick, about: ["reasoning"] }, words("Why did my request {at} call Work IQ?"), "getInteraction")).sent, data = resultData(facts), link = linkOf(read, request);
         same(row, "which request", data.interactionId, `request-${request}`);
         same(row, "how the facts open", data.opening, opens);
         if (opens) same(row, "whether Copilot is told to open with that", `${data.reply ?? ""} ${data.present ?? ""}`.includes("`opening`"), true);
-        same(row, "its own calls", (data.calls ?? []).map(own => [own.interactionId, own.operation, own.started, own.duration, own.outcome]), calls.map(([path, started, ran]) => [`request-${request}`, path, `Mar 3, ${started}`, ran, "success"]));
+        same(row, "its own calls", (data.calls ?? []).toSorted((a, b) => a.startedAt.localeCompare(b.startedAt)).map(own => [own.interactionId, own.operation, own.started, own.duration, own.outcome]), calls.map(([path, started, ran]) => [`request-${request}`, path, `${day}, ${started}`, ran, "success"]));
         same(row, "its own link", data.evidenceUrl, link);
         same(row, "a closing for the facts", data.closingSentence, undefined);
         same(row, "the ready text", ready.split("\n\nWIRE's data behind this answer")[0].split("\n\n").slice(1).join("\n\n"), [opens, `${LIMIT} WIRE has no call description available for this request.`,
-            `**What Copilot did, in order:**\n${calls.map(([path, started, ran]) => `- workiq-fetch · ${path} · Mar 3, ${started} · completed · no call HTTP status recorded · ${ran}`).join("\n")}`,
-            `**Request:** "${text}" · author not recorded · model not recorded · effort unavailable for this request · Copilot app · asked Mar 3, ${when} · [Open in WIRE](${link})`].filter(Boolean).join("\n\n"));
+            `**What Copilot did, in order:**\n${calls.map(([path, started, ran]) => `- workiq-fetch · ${path} · ${day}, ${started} · completed · no call HTTP status recorded · ${ran}`).join("\n")}`,
+            `**Request:** "${text}" · author not recorded · model not recorded · effort unavailable for this request · Copilot app · asked ${day}, ${when} · [Open in WIRE](${link})`].filter(Boolean).join("\n\n"));
         same(row, "the last line", ready.split("\n").at(-1), `WIRE's closing sentence for task_complete, not your reply: ${LIMIT}`);
         returned.push(`######## ${row}`, facts, "----", ready);
         return [facts, ready];
     };
+    // Several requests: a question, and for each one a label that tells it apart, its link and what to read once it's chosen. Nothing any of them did.
+    // A page's own `at` is WIRE's to write, so only its place and its length, which the tool's field limits, are checked.
+    const offered = (row, read, text, opens, labels, topics = {}, more = false) => {
+        const data = resultData(text), referenceOf = id => linkOf(read, id).split("record=")[1];
+        const got = data.choices?.map(choice => choice.next?.at ? { ...choice, next: { ...choice.next, at: choice.next.at.length <= 120 ? "(the next page)" : "(too long to ask for)" } } : choice);
+        same(row, "the question", data.opening, opens);
+        same(row, "the choices", got, [...labels.map(([label, id]) => ({ label, evidenceUrl: linkOf(read, id), next: { record: referenceOf(id), ...topics } })), ...(more ? [{ label: "None of these. Show more.", next: { at: "(the next page)", ...topics } }] : [])]);
+        same(row, "everything else it gives", Object.keys(data).sort(), ["choices", "opening", "reply", "responseType"]);
+        same(row, "its kind", data.responseType, "clarification");
+        same(row, "whether Copilot is told to ask, then read the chosen one", ["ask_user", "`next`"].filter(word => !data.reply?.includes(word)), []);
+        same(row, "the last line", text.split("\n").length, 1);
+        same(row, "whether it fits", Buffer.byteLength(text) <= 18000, true);
+        returned.push(`######## ${row}`, text);
+        return data.choices ?? [];
+    };
     const place = { timeZone: "America/Los_Angeles" }, open = (requests, more) => routes(t, requests, undefined, undefined, undefined, undefined, undefined, { ...place, ...more });
     same("The tool", "takes `at`", JSON.parse(await readFile(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8")).tools.find(tool => tool.name === "wire_get_interaction").parameters.properties.at?.type, "string");
-    for (const [row, { requests, at, picked, opens, never }] of Object.entries(rows)) {
+    for (const [row, { requests, at, picked, choices, opens, never }] of Object.entries(rows)) {
         const read = await open(requests);
         let sent;
         if (picked) sent = await both(row, read, { at }, picked, opens);
-        else {
+        else if (choices) {
+            sent = [];
+            const labels = choices.map(([label, { request }]) => [label, request]);
+            for (const [about, question] of [[null, "What did my request {at} do?"], [["reasoning"], "Why did my request {at} call Work IQ?"], [["issue"], "Help me prepare an issue about my request {at}."]]) {
+                const topics = about ? { about } : {}, text = (await read.ask("wire_get_interaction", { at, ...topics }, words(question), "getInteraction")).sent, given = offered(`${row}, asked ${about ?? "what it did"}`, read, text, opens, labels, topics);
+                sent.push(text);
+                // The one chosen reads as that request, whichever it is.
+                if (!about) for (const [index, [, request]] of choices.entries()) if (given[index]?.next) await both(`${row}, choice ${index + 1} once chosen`, read, given[index].next, request); else same(row, `what to read for choice ${index + 1}`, given[index]?.next, "its reference");
+            }
+        } else {
             sent = [(await read.ask("wire_get_interaction", { at }, words("What did my request {at} do?"), "getInteraction")).sent, (await read.ask("wire_get_interaction", { at, about: ["reasoning"] }, words("Why did my request {at} call Work IQ?"), "getInteraction")).sent];
             for (const [index, text] of sent.entries()) {
                 const data = resultData(text), question = ["what it did", "why it called Work IQ"][index];
@@ -2637,8 +2683,66 @@ test("a request is found by its date and time, whatever its calls recorded, and 
             returned.push(`######## ${row}`, ...sent);
         }
         // Nothing of another request, or of the one that isn't a match.
-        const others = read.snapshot.scenarios.filter(item => !picked || item.scenarioId !== `request-${picked.request}`).flatMap(item => [item.scenarioId, item.interactionBookmark]);
+        const own = [picked, ...(choices ?? []).map(([, request]) => request)].map(request => `request-${request?.request}`);
+        const others = read.snapshot.scenarios.filter(item => !own.includes(item.scenarioId)).flatMap(item => [item.scenarioId, item.interactionBookmark]);
         for (const [index, text] of sent.entries()) same(row, `answer ${index + 1}, anything of another request`, [never?.exec(text)?.[0], ...others.filter(id => text.includes(id))].filter(Boolean), []);
+    }
+
+    // A request with a failed call: what it did, and why it failed, reach Copilot as parts to write from. Both still open with how it was found.
+    const broken = await open([asked("16:40:00", [call("/me/messages", "16:41:00", "16:41:02"), call("/me/calendarView", "17:04:10", "17:04:35", slow)]), newer()]);
+    for (const [about, question, closing] of [[null, "What did my request {at} do?", "This request: 50% (1 of 2 Work IQ tool calls) completed."], [["failure"], "Why did my request {at} fail?", "workiq-fetch, started Mar 3, 9:04:10 AM: recorded \"MCP error 1004: Work IQ took too long to respond\"."]]) {
+        const row = `Gap 3. The call that started at 9:04 failed, asked ${about ?? "what it did"}`, { sent } = await broken.ask("wire_get_interaction", { at: "2026-03-03 9:04 AM", ...(about && { about }) }, words(question), "getInteraction"), data = resultData(sent);
+        same(row, "which request", data.interactionId, "request-0");
+        same(row, "how it opens", data.opening, "1 of this request's Work IQ calls started at 9:04:10 AM on Mar 3, 2026, Los Angeles time. It's the only visible request WIRE found for 9:04 AM.");
+        same(row, "whether Copilot is told to open with that, where it's told to post the parts", data.answer?.includes("`opening`"), true);
+        same(row, "its failed call", data.parts?.map(part => part.line.split("\n")[0]), [`- **workiq-fetch /me/calendarView, started Mar 3, 9:04:10 AM, ended Mar 3, 9:04:35 AM** · WIRE: Timed out; error "MCP error 1004: Work IQ took too long to respond" (no HTTP status or Work IQ request ID recorded) [Open in WIRE](${linkOf(broken, 0)})`]);
+        same(row, "its closing", data.closingSentence, closing);
+        same(row, "anything of the newer request", ["request-1", linkOf(broken, 1).split("record=")[1]].filter(id => sent.includes(id)), []);
+        returned.push(`######## ${row}`, sent);
+    }
+
+    // Row 14. Eleven requests asked at the same second on March 3, 2025, one at that time on March 3, 2026, and one from another day.
+    // Four chats have a name: one of their own, WIRE's words for a withheld one, the chat's ID, and one too long for a choice.
+    const hidden = new Set(), LONG = "Quarterly budget review with every region, the open invoices, the travel plan and the notes from the last two meetings";
+    const tie = (n, [paths, sourceSessionName], day = "2025-03-03", more = {}) => asked(`${day}T19:11:05`, paths.map((path, index) => call(path, `${day}T19:12:0${index}`, `${day}T19:12:0${index + 2}`)),
+        { ...(sourceSessionName && { sourceSessionName }), userPrompt: { ...fixture().userPrompt, text: `Invented request ${n}`, sourceEventId: `prompt-tie-${n}`, sourceTimestamp: utc(`${day}T19:11:05`) }, ...more });
+    const tied = [[["/me/messages"], "Budget week"], [["/me/calendarView"], "Copilot chat name withheld"], [["/me/contacts"], "invented-chat"], [["/me/people"], LONG], [["/me/drives", "/me/photo", "/me/manager"]], [["/me/photo"]], [["/me/manager"]], [["/me/events"]], [["/me/drives"]], [["/me/messages"]], [["/me/messages"]]];
+    // What tells each apart after its time, by its number. The last two are the same but for that.
+    const TELLS = ["\"Budget week\" chat · Mail (workiq-fetch /me/messages)", "Calendar (workiq-fetch /me/calendarView)", "People (workiq-fetch /me/contacts)", "\"Quarterly budget review with every region, the open…\" chat · People (workiq-fetch /me/people)", "Files (workiq-fetch /me/drives), People (workiq-fetch /me/photo) and 1 more", "People (workiq-fetch /me/photo)", "People (workiq-fetch /me/manager)", "Calendar (workiq-fetch /me/events)", "Files (workiq-fetch /me/drives)", "Mail (workiq-fetch /me/messages)", "Mail (workiq-fetch /me/messages)"];
+    // Requests at one second go by their IDs, as text: request-10 comes after request-1.
+    const ORDER = [0, 1, 10, 2, 3, 4, 5, 6, 7, 8, 9], labelled = (ids, first, when) => ids.map((id, index) => [`${first + index}. Asked at 11:11:05 AM${id === 11 ? " on Mar 3, 2026" : when} · ${id === 11 ? "Calendar (workiq-fetch /me/events)" : TELLS[id]}`, id]);
+    const many = await open([...tied.map((one, n) => tie(n, one)), tie(11, [["/me/events"]], "2026-03-03"), asked("2026-12-20T20:00:00", [call("/me/events", "2026-12-20T20:00:05", "2026-12-20T20:00:06")])], { hidden });
+    const page = async (row, next, opens, labels, topics, more) => {
+        if (!next?.at) { same(row, "the page to ask for", next?.at, "a page"); return []; }
+        return offered(row, many, (await many.ask("wire_get_interaction", next, words("Which of my requests {at} was it?"), "getInteraction")).sent, opens, labels, topics, more);
+    };
+    // No year: every year, on the next page too.
+    const years = "WIRE found 12 visible requests for 11:11 AM on Mar 3 of any year, Los Angeles time.", IN = " on Mar 3, 2025";
+    const all = await page("14. No year given, first page", { at: "03-03 11:11 AM" }, `${years} These are 1 to 10 of 12. Which one do you mean?`, labelled([11, ...ORDER.slice(0, 9)], 1, IN), {}, true);
+    await page("14. No year given, second page", all.at(-1)?.next, `${years} These are 11 to 12 of 12. Which one do you mean?`, labelled(ORDER.slice(9), 11, IN), {});
+    // One year: ten, then one, which is still a choice. WIRE saves a request from another day in between.
+    const year = "WIRE found 11 visible requests for 11:11 AM on Mar 3, 2025, Los Angeles time.", topics = { about: ["reasoning"] };
+    const first = await page("14. Eleven at one second, first page", { at: "2025-03-03 11:11 AM", ...topics }, `${year} These are 1 to 10 of 11. Which one do you mean?`, labelled(ORDER.slice(0, 10), 1, ""), topics, true);
+    await many.refresh([asked("2026-12-20T21:00:00", [call("/me/events", "2026-12-20T21:00:05", "2026-12-20T21:00:06")])]);
+    const second = first.at(-1)?.next, [last] = await page("14. Eleven at one second, second page", second, `${year} This is 11 of 11. Is it the one you mean?`, labelled(ORDER.slice(10), 11, ""), topics);
+    // Then one more from that second, whose place is on the first page. The one chosen is still the one chosen. The old page isn't, and nothing takes its place.
+    await many.refresh([tie(12, [["/me/contacts"]], "2025-03-03", { scenarioId: "request-05" })]);
+    if (last?.next?.record) await both("14. The one chosen from the second page, after more was saved", many, { record: last.next.record }, { request: 9, asked: "11:11 AM", day: "Mar 3, 2025", text: "Invented request 9", calls: [["/me/messages", "11:12:00 AM", "2 s"]] });
+    else same("14. The one chosen from the second page", "what to read", last?.next, "its reference");
+    for (const [row, at, day] of [["14. A page from before more was saved", second?.at, "2025"], ["14. A page of one year asked for in another, where one request fits", second?.at?.replace("2025", "2026"), "2026"]]) {
+        if (!at) { same(row, "the page to ask for", at, "a page"); continue; }
+        const { sent } = await many.ask("wire_get_interaction", { at, ...topics }, words("Which of my requests {at} was it?"), "getInteraction"), data = resultData(sent);
+        same(row, "the answer", [data.responseType, data.opening, data.choices], ["clarification", `WIRE can't go on with that list for 11:11 AM on Mar 3, ${day}, Los Angeles time. Should it start again?`, [{ label: "Start again", next: { at: `${day}-03-03 11:11 AM`, ...topics } }]]);
+        same(row, "any request in it", many.snapshot.scenarios.flatMap(item => [item.scenarioId, item.interactionBookmark]).filter(id => sent.includes(`"${id}"`) || sent.includes(`=${id}`)), []);
+        returned.push(`######## ${row}`, sent);
+    }
+    // Once hidden, the one chosen is refused, and no other request answers for it.
+    hidden.add(many.snapshot.scenarios.find(item => item.scenarioId === "request-9").cardVisibilityRef);
+    if (last?.next?.record) {
+        const { sent } = await many.ask("wire_get_interaction", last.next, words("Which of my requests {at} was it?"), "getInteraction"), row = "14. The one chosen, once hidden";
+        same(row, "the answer", [resultData(sent).responseType, resultData(sent).code], ["rejection", "interaction_hidden"]);
+        same(row, "any request in it", many.snapshot.scenarios.flatMap(item => [item.scenarioId, item.interactionBookmark]).filter(id => sent.includes(`"${id}"`) || sent.includes(`=${id}`)), []);
+        returned.push(`######## ${row}`, sent);
     }
 
     // Controls: every other way to a request, and a failure or a word, as they work without a time.
