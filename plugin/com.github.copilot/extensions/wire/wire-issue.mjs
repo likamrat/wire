@@ -247,15 +247,25 @@ function laterLike(calls) {
     const failed = Map.groupBy(calls.filter(call => isA("failure", call)), labelOf);
     return [...failed].map(([label, own]) => calls.find(call => call.outcome === "success" && !call.hurt && labelOf(call) === label && call.start > own.at(-1).start));
 }
-// A completed match in the same chat but another request: only one that started after the last of those failures, by WIRE's own reading.
-function outsideOf(failures, calls, clock) {
-    for (const { toolCallIds, laterInChat } of failures) {
-        const own = calls.filter(call => toolCallIds?.includes(call.toolCallId)), at = new Date(laterInChat?.runSpan?.split("/")[0] ?? laterInChat?.laterCallStarted ?? NaN);
-        const here = calls.some(call => call.tool === own[0]?.tool && +call.start === +at);
-        if (!own.length || here || !own.every(call => call.start < at)) continue;
-        const which = failures.length > 1 ? `${labelOf(own[0])} ` : "", started = clock.at(at);
-        return `A later matching ${which}call completed in the same chat, outside this request.${started ? ` It started ${started}.` : ""}`;
+// For each operation that failed: a completed match in the same chat but another request, by WIRE's own reading, only when it started after every
+// failed call that may have asked for that operation. Calls are compared by what was recorded, before anything was left out.
+function outsideOf(failures, calls, hidden, clock) {
+    const failed = calls.filter(call => isA("failure", call)), told = new Map();
+    for (const { tool, operation, laterInChat } of failures) {
+        const at = new Date(laterInChat?.runSpan?.split("/")[0] ?? laterInChat?.laterCallStarted ?? NaN), key = JSON.stringify([tool, operation]);
+        const may = call => call.tool === tool && (!operation || !call.paths.length || call.paths.some(path => !path?.startsWith("/") || path === operation));
+        const only = call => call.tool === tool && (!operation || call.paths.join() === operation), [first] = failed.filter(only);
+        const here = calls.some(call => may(call) && call.outcome === "success" && +call.start === +at);
+        if (!first || told.has(key) || here || !failed.filter(may).every(call => call.start && call.start < at)) continue;
+        // With this operation left out and another of the same tool's failed too, only a listed call's number says which one this is about.
+        const label = labelOf(first), unclear = !first.operation && failed.some(call => call.tool === tool && !only(call));
+        const named = failed.find(call => only(call) && !hidden.has(call.n));
+        if (unclear && !named) continue;
+        const match = unclear ? `${label} call for the same operation as call ${named.n}` : `matching ${failures.length > 1 ? `${label} ` : ""}call`;
+        const started = clock.at(at);
+        told.set(key, `A later ${match} completed in the same chat, outside this request.${started ? ` It started ${started}.` : ""}`);
     }
+    return [...told.values()].join(" ") || null;
 }
 // One clock for every time in the issue, and the offset of each time it gave. In UTC in place of the `local` one, it's always labelled and gives no
 // time or date the local one left out.
@@ -341,7 +351,7 @@ function countsOf(calls) {
 function factsOf(account, calls, choices, need, given, local) {
     const show = shower(choices), { hidden, join } = given, shown = calls.filter(call => !hidden.has(call.n));
     const first = shown.map(call => call.start ?? call.end).find(Boolean), clock = clocks(local ? "UTC" : account.timeZone, first, show, local), quoted = new Map();
-    const lines = runsOf(shown, need.single, join).map(run => lineOf(run, clock, quoted, given)), outside = outsideOf(account.failures, calls, clock);
+    const lines = runsOf(shown, need.single, join).map(run => lineOf(run, clock, quoted, given)), outside = outsideOf(account.failures, calls, hidden, clock);
     // One offset can't stand for times on both sides of a clock change: then it's all written again in UTC.
     if (!local && clock.offsets.size > 1) return factsOf(account, calls, choices, need, given, clock);
     return {

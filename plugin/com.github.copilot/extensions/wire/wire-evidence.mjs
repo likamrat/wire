@@ -2202,14 +2202,14 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         const id = scenario.scenarioId, resolve = record => snapshot.data.scenarios.find(item => namesRecord(item, record))?.scenarioId;
         const choices = await issueChoices({ read: kept(readChat), callId, input, id, resolve }), run = scenario.runFactsReading?.run;
         if (!choices) return noIssue(id, "WIRE can't read this whole chat, so it can't be sure what you left out. You can ask in a new chat. Say again there what to leave out");
-        const rows = snapshot.data.analytics?.calls ?? [], saved = index([scenario]).calls, own = calls(snapshot, scenario, { modelDetailsAsked: true }, promptVisible), origin = chatOrigin(scenario);
+        const rows = (snapshot.data.analytics?.calls ?? []).filter(row => row.scenarioId === id), saved = index([scenario]).calls, own = calls(snapshot, scenario, { modelDetailsAsked: true }, promptVisible), origin = chatOrigin(scenario);
         if (!own.length) return noIssue(id, "WIRE has no Work IQ calls for this request");
         const facts = visibleFacts(scenario.failureFacts, anyHidden())?.failures ?? [], log = origin && await withSession(session => workIqLog(session, origin, own)).catch(() => null);
         const versionAt = at => { const { state, span } = workIqAt(log, at); return state === "recorded" ? span.plugins?.map(plugin => plugin.version ?? "no version recorded").join(", ") || "no Work IQ plugin in Copilot's settings" : null; };
         const account = { timeZone: snapshot.context.timeZone, failures: facts, ending: issueEnding(run), app: SURFACES[origin] ?? "WIRE can't tell whether this was the app or the CLI",
             copilotVersion: scenario.chatSetup ? scenario.chatSetup.copilotVersion ?? "not recorded" : "none to show",
-            calls: own.map(call => ({ ...call, source: saved.get(`${id}\n${call.toolCallId}`) ?? null, pluginVersion: versionAt(call.startedAt), place: scenario.toolCalls.findIndex(item => item.toolCallId === call.toolCallId),
-                paths: rows.find(row => row.scenarioId === id && row.toolCallId === call.toolCallId)?.targets?.map(target => target.path) ?? [],
+            calls: own.map((call, at) => ({ ...call, source: saved.get(`${id}\n${call.toolCallId}`) ?? null, pluginVersion: versionAt(call.startedAt), place: scenario.toolCalls.findIndex(item => item.toolCallId === call.toolCallId),
+                paths: rows[at]?.targets?.map(target => target.path) ?? [],
                 kind: facts.find(entry => entry.toolCallIds?.includes(call.toolCallId))?.kind })),
             request: promptVisible ? requestFor(snapshot, own[0] ?? { interactionId: id }) : null, link: evidenceUrl(snapshot.origin, scenario) };
         return { interactionId: id, choices, account };

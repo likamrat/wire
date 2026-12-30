@@ -2301,9 +2301,14 @@ test("every time in an issue reads right on the clock it names, through a clock 
             json: [failed(1, "/me/events", "Calendar", { started: "11:59:58 PM", ended: "Jul 2, 2026, 12:00:01 AM" }), completed(2, "/me/messages", "Mail", { started: "Jul 2, 2026, 12:00:05 AM", ended: "Jul 2, 2026, 12:00:06 AM" })] },
         "As before: the clocks go forward during a call, with times left out": { requests: forward(), leaveOut: ["times"], title: TITLE("/me/events"), top: "Calls are numbered in the order they started.", clock: {},
             text: ["- **Call 1**: workiq-fetch /me/events (Calendar) failed. The call's error: its text was withheld from this issue"], json: [{ ...failed(1, "/me/events", "Calendar", {}), errors: [{ owner: "call", note: "its text was withheld from this issue" }] }] },
+        // A guard: read again in UTC, the time the person left out would be "10:00:01 AM".
+        "The clocks go forward during a call whose end is left out as exact words, and another call follows": { requests: [[...forward()[0], call("/me/messages", "2026-03-08T10:00:05.000Z", "2026-03-08T10:00:07.000Z")]], leaveOut: ["3:00:01 AM"], title: TITLE("/me/events"),
+            top: "Mar 8, 2026. Times are UTC. Calls are numbered in the order they started.", clock: { date: "Mar 8, 2026", timeZone: "UTC" }, never: /3:00:01|10:00:01/,
+            text: ["- **Call 1**, started 9:59:59 AM: workiq-fetch /me/events (Calendar) failed. The call's error: its text was withheld from this issue", "- **Call 2**, 10:00:05 to 10:00:07 AM: workiq-fetch /me/messages (Mail) completed."],
+            json: [{ ...failed(1, "/me/events", "Calendar", { started: "9:59:59 AM" }), errors: [{ owner: "call", note: "its text was withheld from this issue" }] }, completed(2, "/me/messages", "Mail", { started: "10:00:05 AM", ended: "10:00:07 AM" })] },
     };
     const wrong = [], returned = [];
-    for (const [row, { requests, leaveOut = [], title, top, clock, text: lines, json: facts, outside }] of Object.entries(rows)) {
+    for (const [row, { requests, leaveOut = [], title, top, clock, text: lines, json: facts, outside, never }] of Object.entries(rows)) {
         const { issue } = await routes(t, requests, undefined, undefined, undefined, undefined, undefined, { timeZone: "America/Los_Angeles" });
         const text = (await issue(["issue"], { leaveOut })).sent, structured = (await issue(["issueJson"], { leaveOut })).sent, { date, timeZone, numbering, calls, laterOutsideRequest } = json(structured), said = titlesIn(text, structured);
         const same = (place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
@@ -2313,6 +2318,43 @@ test("every time in an issue reads right on the clock it names, through a clock 
         for (let at = 0; at < Math.max(lines.length, listedIn(text).length, calls.length); at++) { same(`text call ${at + 1}`, listedIn(text)[at], lines[at]); same(`JSON call ${at + 1}`, calls[at], facts[at]); }
         same("text, later call outside", copied(text).split("\n").find(line => line.startsWith("A later matching")), outside);
         same("JSON, later call outside", laterOutsideRequest, outside);
+        for (const [format, sent] of Object.entries({ text, JSON: structured })) same(`${format} copy, the time left out`, never?.exec(copied(sent))?.[0], undefined);
+        returned.push(`######## ${row}`, copied(text), `[last line] ${said[2]}`, copied(structured), `[last line] ${said[3]}`);
+    }
+    assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
+});
+
+test("an issue says a later call outside the request completed only for the operation it matches, after every failure of that operation", async t => {
+    const fetches = (paths, second, error = null, more) => attempt("fetch", second, error, { requestArgs: { entityUrls: paths }, ...more });
+    const mail = (...call) => fetches(["/me/messages"], ...call), events = (...call) => fetches(["/me/events"], ...call), denied = { code: "accessDenied", message: "Access denied for the invented mailbox." };
+    // The same chat's next request, whose calls have IDs of their own.
+    const elsewhere = (...calls) => calls.map(call => ({ ...call, toolCallId: `other-${call.toolCallId}`, startEventId: `other-${call.startEventId}`, completionEventId: `other-${call.completionEventId}` }));
+    const later = (which, time) => `A later matching ${which}call completed in the same chat, outside this request. It started ${time} PM.`;
+    const MAIL = "workiq-fetch /me/messages failed (WIRE's category: Timed out)";
+    // Calls start that many seconds after 6:00:00 PM. A row without `outside` has records that don't show a later match outside the request.
+    const rows = {
+        "The operation failed again, for another reason, after the match": { requests: [[mail(0, slow), mail(300, denied)], elsewhere(mail(180))], title: "workiq-fetch /me/messages failed twice" },
+        "Two operations failed, each with its own later match": { requests: [[mail(0, slow), events(10, slow)], elsewhere(mail(180), events(240))], title: "2 of 2 Work IQ calls failed (WIRE's category: Timed out)",
+            outside: `${later("workiq-fetch /me/messages ", "6:03:00")} ${later("workiq-fetch /me/events ", "6:04:00")}` },
+        "One of the operation's two failures has no recorded start": { requests: [[mail(0, slow), mail(10, slow, { startedAt: null })], elsewhere(mail(180))], title: "workiq-fetch /me/messages failed twice (WIRE's category: Timed out)" },
+        "Two tools failed without call IDs, and only the second has a later match": { requests: [[attempt("ask", 0, slow, { toolCallId: null }), attempt("retrieve", 5, slow, { toolCallId: null })], elsewhere(attempt("retrieve", 180, null))],
+            title: "2 of 2 Work IQ calls failed", outside: later("workiq-retrieve ", "6:03:00") },
+        "Two paths failed, only the first has a later match, and operations are left out": { requests: [[mail(0, slow), events(10, slow)], elsewhere(mail(180))], leaveOut: ["operation"], title: "workiq-fetch failed twice (WIRE's category: Timed out)",
+            outside: "A later workiq-fetch call for the same operation as call 1 completed in the same chat, outside this request. It started 6:03:00 PM." },
+        "Another path in this request started at the same instant as the match": { requests: [[mail(0, slow), events(180)], elsewhere(mail(180))], title: MAIL, outside: later("", "6:03:00") },
+        "As before: a batch in this request that includes the path started at that instant": { requests: [[mail(0, slow), fetches(["/me/messages", "/me/events"], 180)], elsewhere(mail(180))], title: MAIL },
+        "As before: a later match outside the request": { requests: [[mail(0, slow)], elsewhere(mail(180))], title: MAIL, outside: later("", "6:03:00") },
+        "As before: a later match inside the request": { requests: [[mail(0, slow), mail(180)]], title: `${MAIL}; call 2, with the same recorded request, completed` },
+    };
+    const wrong = [], returned = [];
+    for (const [row, { requests, leaveOut = [], title, outside = "nothing" }] of Object.entries(rows)) {
+        const { issue } = await routes(t, requests), text = (await issue(["issue"], { leaveOut })).sent, structured = (await issue(["issueJson"], { leaveOut })).sent, said = titlesIn(text, structured);
+        const same = (place, says, right) => { if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
+        titledAs(title).forEach((expected, at) => same(PLACES[at], said[at], expected));
+        same("text, later call outside", copied(text).split("\n").filter(line => /outside this request/i.test(line)).join("\n") || "nothing", outside);
+        same("JSON, later call outside", json(structured).laterOutsideRequest ?? "nothing", outside);
+        // With operations left out, no path or service is anywhere in either copy.
+        if (leaveOut.length) for (const [format, sent] of Object.entries({ text, JSON: structured })) same(`${format} copy, paths and services`, copied(sent).match(/\/me\b|\b(?:Mail|Calendar)\b/g)?.join(", ") ?? "none", "none");
         returned.push(`######## ${row}`, copied(text), `[last line] ${said[2]}`, copied(structured), `[last line] ${said[3]}`);
     }
     assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
