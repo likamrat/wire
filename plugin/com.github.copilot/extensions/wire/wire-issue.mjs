@@ -25,9 +25,10 @@ const RELATION = {
     "no-next-page-marker": ["another page, with no marker for it", n => `Requested another page, but ${n}'s result had no next-page marker`],
     overlapping: ["another page, before the earlier call ended", n => `Requested another page before ${n} had ended`],
     unsure: ["can't tell whether next page", (n, because) => `WIRE can't tell whether this is the next page after ${n}: ${because}`],
+    unplaced: ["another page, can't tell after which call", () => "Requested another page. WIRE can't tell which call it follows"],
     unsaved: ["can't tell whether a repeat", (n, because) => `WIRE can't tell whether this repeats ${n}: ${because}`],
 };
-const SAME = new Set(["same-request", "same-page"]), PAGING = new Set(["next-page", "no-next-page-marker", "overlapping", "unsure"]);
+const SAME = new Set(["same-request", "same-page"]), PAGING = new Set(["next-page", "no-next-page-marker", "overlapping", "unsure", "unplaced"]);
 const UNLISTED = "an unlisted earlier call";
 // Why WIRE can't tell, by its own reason for not having the earlier call's page information.
 const UNSURE = {
@@ -117,11 +118,33 @@ function requestIdsOf({ source }) {
     }
     return owned.map(({ owner, id }) => ({ owner, id: id ?? "in a form WIRE doesn't keep" }));
 }
-// The earlier call a call relates to. A match read from missing details isn't a match.
-function relationTo(call, earlier) {
-    const { basis, earlierPage } = call.fetchPattern.repeat;
+// The operation a call asked for, as recorded, with a batch's paths in any order.
+const operationOf = call => JSON.stringify([call.tool, [...call.paths].sort(), call.serviceReading?.label]);
+// What a call asked for apart from the page, whatever its order, encoding or full web address. WIRE's own reader uses these names for a page too
+// (web/fetch-patterns.mjs, which the plugin can't load).
+const PAGE_DETAIL = /^\$?skip(token)?$|^(next)?pagetoken$|^continuationtoken$|^cursor$|^nextlink$/i;
+function askedFor({ source }) {
+    const items = Object.entries(source?.requestArgs ?? {}).filter(([name]) => !PAGE_DETAIL.test(name)).flatMap(([name, value]) => [value].flat().map(item => [name, item]));
+    return JSON.stringify(items.map(([name, item]) => {
+        const address = typeof item === "string" ? item : item?.path;
+        if (typeof address !== "string" || !/^(https?:\/)?\//i.test(address)) return JSON.stringify([name, item]);
+        const [, path, query] = /^(?:https?:\/\/[^/?]+)?(?:\/(?:v1\.0|beta)(?=\/))?([^?]*)\??(.*)$/is.exec(address);
+        const details = [...new URLSearchParams(query), ...(Array.isArray(item.query) ? item.query.map(({ key, value }) => [key, String(value ?? "")]) : [])];
+        return JSON.stringify([name, path, details.filter(([key]) => !PAGE_DETAIL.test(key)).map(String).sort()]);
+    }).sort());
+}
+// The earlier call a call relates to. A match read from missing details isn't a match, nor is one for another operation. `before` are the
+// calls WIRE's reading links it to, one after the other.
+function relationTo(call, earlier, before) {
+    const { basis, earlierPage } = call.fetchPattern.repeat, forPage = !SAME.has(basis) && basis !== "changed-request";
+    if (!forPage && operationOf(call) !== operationOf(earlier)) return undefined;
     const saved = [call, earlier].every(item => Object.keys(item.source?.requestArgs ?? {}).length);
     if (!saved) return { kind: "unsaved", as: earlier.n, because: "request details weren't saved for both" };
+    // A page is placed after a call only when every earlier one asked for the same thing. A call without the marker, or still running, isn't the one
+    // it follows while another one's marker has no page after it.
+    const followed = new Set(before.filter(other => PAGING.has(other.relation?.kind)).map(other => other.relation.as));
+    const open = ["no-next-page-marker", "overlapping"].includes(basis) && before.some(other => other !== earlier && pointsOn(other) && !followed.has(other.n));
+    if (forPage && (open || before.some(other => other.asks !== call.asks))) return { kind: "unplaced" };
     if (RELATION[basis]) return { kind: basis, as: SAME.has(basis) ? earlier.root : earlier.n };
     const because = UNSURE[basis] ?? UNSURE[earlierPage?.reason ?? earlierPage?.status] ?? "its page information wasn't available";
     return { kind: "unsure", as: earlier.n, because };
@@ -132,10 +155,14 @@ function numbered(given) {
     const calls = given.map(call => ({ ...call, start: instant(call.startedAt), end: instant(call.source?.completedAt) }))
         .sort((a, b) => (a.start ?? Infinity) - (b.start ?? Infinity) || (a.source?.order ?? 0) - (b.source?.order ?? 0) || a.place - b.place)
         .map((call, at) => ({ ...call, n: at + 1 }));
-    const byId = new Map(calls.map(call => [call.toolCallId, call]));
+    const byId = new Map(calls.map(call => [call.toolCallId, call])), linked = new Map();
     for (const call of calls) {
         const earlier = byId.get(call.fetchPattern?.repeat?.of), conflict = call.source?.resultEvidence?.statusConflict;
-        if (earlier) call.relation = relationTo(call, earlier);
+        const before = linked.get(earlier) ?? [];
+        call.asks = askedFor(call);
+        if (earlier) call.relation = relationTo(call, earlier, before);
+        linked.set(call, before);
+        before.push(call);
         const repeats = SAME.has(call.relation?.kind);
         call.root = repeats ? call.relation.as : call.n;
         call.operation ??= call.requestedPaths;
@@ -209,7 +236,7 @@ const FINDINGS = {
     next: [call => call.relation?.kind === "next-page", "asked for a next page"],
     unsure: [call => call.relation?.kind === "unsaved" || PAGING.has(call.relation?.kind) && !isA("next", call), "may repeat or continue an earlier call"],
     statuses: [call => call.statuses, "completed with recorded statuses that disagree", call => `${labelOf(call)} completed; its recorded statuses disagree`, "had conflicting recorded statuses (not a separate outcome)"],
-    changed: [call => call.relation?.kind === "changed-request", "asked for the same operation with different recorded details"],
+    changed: [call => call.relation?.kind === "changed-request", "asked for the same operation as an earlier call, with different recorded details"],
 };
 const PROBLEMS = ["failure", "partial", "transport", "unended", "unknown", "entries"];
 const isA = (kind, call) => Boolean(FINDINGS[kind][0](call));
@@ -227,7 +254,7 @@ function headline(calls, later, asked, ending, out) {
         .map(([kind, list]) => `${count(list.length, kind === "entries" ? "completed call" : "call")} ${list.length === 1 && OUTCOME[kind] || FINDINGS[kind][3] || FINDINGS[kind][1]}`);
     const alike = calls.every(call => labelOf(call) === labelOf(calls[0])), among = alike ? `${calls.length} ${labelOf(own[0])} calls` : all;
     const operation = own.every(call => labelOf(call) === labelOf(own[0])) ? ` (${labelOf(own[0])})` : "";
-    const title = lead === "changed" ? `The same operation was requested with different recorded details${operation}` : lead === "failure" ? failureTitle(own, calls, later) : one && own.length === 1 ? one(own[0]) : `${own.length} of ${among} ${many}`;
+    const title = lead === "changed" && new Set(own.map(operationOf)).size === 1 ? `The same operation was requested with different recorded details${operation}` : lead === "failure" ? failureTitle(own, calls, later) : one && own.length === 1 ? one(own[0]) : `${own.length} of ${among} ${many}`;
     return { title: `${title}${also.length ? `; also ${listed(also)}` : ""}`, main: lead === "changed" ? own.slice(0, 1) : own };
 }
 function failureTitle(failed, calls, later) {
@@ -293,8 +320,8 @@ function needed(calls, named, asked, ending, out) {
     const later = laterOf(calls), like = laterLike(calls), { title, main } = headline(calls, later, asked, ending, out);
     const about = calls.filter(call => asked.some(kind => kind !== "changed" && isA(kind, call)));
     const must = new Set([...main, ...named, later, ...like, ...about].filter(Boolean).map(call => call.n));
-    for (const n of must) if (calls[n - 1].relation) must.add(calls[n - 1].relation.as);
-    const referred = calls.filter(call => call.relation && call.relation.as !== call.root).map(call => calls[call.relation.as - 1]);
+    for (const n of must) if (calls[n - 1].relation?.as) must.add(calls[n - 1].relation.as);
+    const referred = calls.filter(call => call.relation?.as && call.relation.as !== call.root).map(call => calls[call.relation.as - 1]);
     const single = new Set([...named, later, ...like, main[0], ...referred].filter(Boolean).map(call => call.n));
     return { must, single, title };
 }
@@ -368,6 +395,7 @@ function factsOf(account, calls, choices, need, given, local) {
                 app: show("", account.app) ?? "left out",
                 copilotVersionAtChatStart: show("", account.copilotVersion) ?? "left out",
                 model: perCall(calls, call => call.model),
+                ...(account.requestModel && { requestModel: show("", account.requestModel) ?? "left out" }),
                 workIqPluginVersionAtCallStart: perCall(calls, call => call.plugin),
             },
             notKnown: gapsOf(calls, choices),
@@ -441,9 +469,9 @@ function callText(line, { title, calls }) {
     if (told.length === 1) facts.push(told.pop());
     return [facts.filter(Boolean).join(" "), ...told.map(text => `  - ${text}`)].join("\n");
 }
-function setupText({ app, copilotVersionAtChatStart: version, model, workIqPluginVersionAtCallStart: plugin }, all) {
+function setupText({ app, copilotVersionAtChatStart: version, model, requestModel, workIqPluginVersionAtCallStart: plugin }, all) {
     const which = all === 1 ? "the call" : all === 2 ? "both calls" : `all ${all} calls`;
-    return `**Setup:** ${app}. Copilot version when the chat started: ${version}. Model for ${which}: ${model}. `
+    return `**Setup:** ${app}. Copilot version when the chat started: ${version}. Model for ${which}: ${model}. ${requestModel ? `Model recorded for the request: ${requestModel}. ` : ""}`
         + `Work IQ plugin version at WIRE's check when each call started: ${plugin}.`;
 }
 // How many calls aren't listed, each outcome on its own.
@@ -490,13 +518,13 @@ export const noIssue = (interactionId, why) => ({
 });
 
 // For each request, its last result that indicated another page, when no later call asked for one after it. Calls that may repeat each
-// other, but whose details weren't saved, count as one request here.
+// other, but whose details weren't saved, count as one request here, and so do pages WIRE can't place that asked for the same thing.
 function lastPages(calls) {
     const request = new Map(), last = new Map(), asked = new Map();
     for (const call of calls) {
         const { kind, as } = call.relation ?? {};
-        request.set(call.n, kind === "unsaved" ? request.get(as) : call.root);
-        if (PAGING.has(kind)) asked.set(request.get(as), call.n);
+        request.set(call.n, kind === "unsaved" ? request.get(as) : kind === "unplaced" ? call.asks : request.get(call.root) ?? call.root);
+        if (PAGING.has(kind) && as) asked.set(request.get(as), call.n);
         if (pointsOn(call)) last.set(request.get(call.n), call.n);
     }
     return [...last].filter(([own, n]) => !(asked.get(own) > n)).map(([, n]) => n);
@@ -508,7 +536,7 @@ function givingWay(calls, must) {
     const aboutPages = call => pointsOn(call) || PAGING.has(call.relation?.kind) || call.relation?.kind === "same-page";
     const ranks = new Map(calls.map(call => [call.n, !ordinary(call) ? 2 : aboutPages(call) ? 1 : 0]));
     // A call stays at least as long as any later one that refers to it.
-    for (const { n, relation } of calls.toReversed()) if (relation) ranks.set(relation.as, Math.max(ranks.get(relation.as), ranks.get(n)));
+    for (const { n, relation } of calls.toReversed()) if (relation?.as) ranks.set(relation.as, Math.max(ranks.get(relation.as), ranks.get(n)));
     // A last page stays too, without holding on to every page before it.
     for (const n of lastPages(calls)) ranks.set(n, 2);
     const hide = spare.map(call => ({ rank: ranks.get(call.n), hide: call.n })).sort((a, b) => a.rank - b.rank);

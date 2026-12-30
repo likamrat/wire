@@ -2417,3 +2417,70 @@ test("an issue's short form for a repeated error leads to one printed quote, and
     }
     assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
 });
+
+test("an issue ties a call to an earlier one, or to a model, only when that call's own record shows it", async t => {
+    const get = (second, paths, more) => attempt("fetch", second, null, { requestArgs: { entityUrls: [].concat(paths) }, completedAt: new Date(Date.UTC(2026, 11, 20, 18, 0, second + 1)).toISOString(), ...more });
+    const page = status => ({ nextPage: { version: 1, status } }), MORE = page("present"), LAST = page("absent"), mail = (second, query, more) => get(second, `/me/messages${query}`, more), events = (second, query) => get(second, `/me/events${query}`);
+    // The same details with no address in them, for a path WIRE kept on its own.
+    const kept = (second, path) => get(second, [], { requestArgs: { invented: "same" }, requestedApiPath: path });
+    // Two calls, and the main agent's answers: one for each model given, or with no model recorded (null).
+    const answered = (models, ...calls) => Object.assign(calls, { record: { userPrompt: { ...fixture().userPrompt, text: "Invented request", sourceEventId: "prompt-0" }, originalModelEvidence: { version: 1, sourceSessionId: "invented-chat", promptEventId: "prompt-0", promptMessageId: "message-0",
+        partial: false, ambiguous: false, responses: models.map((model, i) => ({ eventId: `answer-${i}`, apiCallId: null, at: `2026-12-20T18:00:0${i * 4 + 1}.000Z`, turnId: `turn-${i}`, model, modelStatus: model ? "recorded" : "missing" })) } } });
+    const subAgent = { agentMarkerEvidence: "recorded", agentAttribution: { version: 1, scope: "sub-agent", basis: "sub-agent-start", agentName: "explore" }, turnId: "sub-turn" };
+    // Each call as [what it asked for, what the text says after "completed.", the same in the JSON, its end if not a second after its start]. Calls start five seconds apart.
+    const MAIL = ["/me/messages", "Mail"], EVENTS = ["/me/events", "Calendar"], FOLDERS = ["/me/mailFolders", "Mail"], CLOCK = [["6:00:00 PM", "6:00:01 PM"], ["6:00:05 PM", "6:00:06 PM"], ["6:00:10 PM", "6:00:11 PM"], ["6:00:15 PM", "6:00:16 PM"]];
+    const lineOf = ([[operation, service], words, facts, ended], at) => ({ text: `- **Call ${at + 1}**, ${CLOCK[at][0].slice(0, -3)} to ${ended ?? CLOCK[at][1]}: workiq-fetch${operation ? ` ${operation} (${service})` : ""} completed.${words}`,
+        json: { call: at + 1, tool: "workiq-fetch", ...(operation && { operation, service }), started: CLOCK[at][0], ended: ended ?? CLOCK[at][1], outcome: "completed", ...facts } });
+    const plain = what => [what, "", {}], sameAs = (what, n) => [what, ` Same recorded request details as call ${n}.`, { request: { relation: "same recorded details", as: n } }];
+    const changed = (what, n) => [what, ` Same operation as call ${n}, with different recorded details.`, { request: { relation: "same operation, different details", as: n } }];
+    const more = ([what, words, facts], ended) => [what, `${words} Its result indicated another page.`, { ...facts, nextPage: "indicated" }, ended], last = ([what, words, facts]) => [what, `${words} Its result had no next-page marker.`, { ...facts, nextPage: "no marker" }];
+    const unplaced = last([MAIL, " Requested another page. WIRE can't tell which call it follows.", { request: { relation: "another page, can't tell after which call" } }]);
+    const NONE = [null], setupOf = models => `**Setup:** Copilot app. Copilot version when the chat started: none to show. ${models} Work IQ plugin version at WIRE's check when each call started: none to show.`;
+    const setup = (models, facts) => ({ text: setupOf(models), json: { app: "Copilot app", copilotVersionAtChatStart: "none to show", ...facts, workIqPluginVersionAtCallStart: "none to show" } });
+    const FINE = "2 Work IQ calls completed; WIRE recorded no error", BOTH = [get(0, "/me/messages", { turnId: "turn-0" }), get(5, "/me/events", { turnId: "turn-1" })];
+    const rows = {
+        "Filter A, then a page of filter B": { calls: [mail(0, "?$filter=A", MORE), mail(5, "?$filter=B&$skiptoken=X", LAST)], title: "1 of 2 workiq-fetch /me/messages calls may repeat or continue an earlier call", lines: [more(plain(MAIL)), unplaced] },
+        "Filters A and B, both with another page, then a page of A": { calls: [mail(0, "?$filter=A", MORE), mail(5, "?$filter=B", MORE), mail(10, "?$filter=A&$skiptoken=X", LAST)],
+            title: "1 of 3 workiq-fetch /me/messages calls may repeat or continue an earlier call", lines: [more(plain(MAIL)), more(changed(MAIL, 1)), unplaced] },
+        "Filters A and B, only A with another page, then a page of A": { calls: [mail(0, "?$filter=A", MORE), mail(5, "?$filter=B", LAST), mail(10, "?$filter=A&$skiptoken=X", LAST)],
+            title: "1 of 3 workiq-fetch /me/messages calls may repeat or continue an earlier call", lines: [more(plain(MAIL)), last(changed(MAIL, 1)), unplaced] },
+        "Filters A and B, B still running when a page of A is asked for": { calls: [mail(0, "?$filter=A", MORE), mail(5, "?$filter=B", { ...MORE, completedAt: "2026-12-20T18:00:30.000Z" }), mail(10, "?$filter=A&$skiptoken=X", LAST)],
+            title: "1 of 3 workiq-fetch /me/messages calls may repeat or continue an earlier call", lines: [more(plain(MAIL)), more(changed(MAIL, 1), "6:00:30 PM"), unplaced] },
+        "One request twice, only the first with another page, then a page of it": { calls: [mail(0, "?$filter=A", MORE), mail(5, "?$filter=A", LAST), mail(10, "?$filter=A&$skiptoken=X", LAST)],
+            title: "1 of 3 workiq-fetch /me/messages calls had the same recorded request details as an earlier call; also 1 call may repeat or continue an earlier call", lines: [more(plain(MAIL)), last(sameAs(MAIL, 1)), unplaced] },
+        "Four calls with the same details, the last for another path": { calls: [kept(0, "/me/mailFolders"), kept(5, "/me/mailFolders"), kept(10, "/me/mailFolders"), kept(15, "/me/contacts")],
+            title: "2 of 4 Work IQ calls had the same recorded request details as an earlier call", lines: [plain(FOLDERS), sameAs(FOLDERS, 1), sameAs(FOLDERS, 1), plain(["/me/contacts", "People"])] },
+        "A batch, then one of its paths": { calls: [get(0, ["/me/messages", "/me/events"]), get(5, "/me/events")], title: FINE, lines: [plain(["/me/messages; /me/events", "Mail and Calendar"]), plain(EVENTS)] },
+        "Two operations, each asked again for something else": { calls: [mail(0, "?$top=5"), mail(5, "?$top=9"), events(10, "?$top=5"), events(15, "?$top=9")], title: "2 of 4 Work IQ calls asked for the same operation as an earlier call, with different recorded details",
+            lines: [plain(MAIL), changed(MAIL, 1), plain(EVENTS), changed(EVENTS, 3)] },
+        "The same, with operations left out": { calls: [mail(0, "?$top=5"), mail(5, "?$top=9"), events(10, "?$top=5"), events(15, "?$top=9")], leaveOut: ["operation"], never: /\/me\b|\b(?:Mail|Calendar)\b/,
+            title: "2 of 4 workiq-fetch calls asked for the same operation as an earlier call, with different recorded details", lines: [plain(NONE), changed(NONE, 1), plain(NONE), changed(NONE, 3)] },
+        "A sub-agent made call 2, and the main agent's answers have one model": { calls: answered(["model-main"], BOTH[0], { ...BOTH[1], ...subAgent }), title: FINE, setup: setup("Model for both calls: model-main for call 1; none to show for call 2.", { model: "model-main for call 1; none to show for call 2" }) },
+        "One of two answers has no recorded model": { calls: answered(["model-main", null], ...BOTH), title: FINE,
+            setup: setup("Model for both calls: none to show. Model recorded for the request: model-main (some response models missing).", { model: "none to show", requestModel: "model-main (some response models missing)" }) },
+        "The same, with that model's name left out": { calls: answered(["model-main", null], ...BOTH), leaveOut: ["model-main"], never: /model-main/, title: FINE,
+            setup: setup("Model for both calls: none to show. Model recorded for the request: left out.", { model: "none to show", requestModel: "left out" }) },
+        "As before: a next page written as a full address, then the same page again": { calls: [mail(0, "?$top=25&$filter=A", MORE), get(5, "https://graph.microsoft.com/v1.0/me/messages?%24filter=A&%24top=25&%24skiptoken=X", LAST), mail(10, "?$top=25&$filter=A&$skiptoken=X", LAST)],
+            title: "1 of 3 workiq-fetch /me/messages calls had the same recorded request details as an earlier call; also 1 call asked for a next page",
+            lines: [more(plain(MAIL)), last([MAIL, " Call 1's result indicated another page; this call requested one.", { request: { relation: "next page", as: 1 } }]), last([MAIL, " Asked for the same page as call 2.", { request: { relation: "same page", as: 2 } }])] },
+        "As before: four calls for one request, the last two on one line": { calls: [mail(0, ""), mail(5, ""), mail(10, ""), mail(15, "")], title: "3 of 4 workiq-fetch /me/messages calls had the same recorded request details as an earlier call",
+            lines: [plain(MAIL), sameAs(MAIL, 1)], joined: { text: "- **Calls 3 and 4** (2 calls), started 6:00:10 to 6:00:15 PM: workiq-fetch /me/messages (Mail) completed. Same recorded request details as call 1.",
+                json: { calls: "3 and 4", count: 2, tool: "workiq-fetch", operation: "/me/messages", service: "Mail", firstStarted: "6:00:10 PM", lastStarted: "6:00:15 PM", outcome: "completed", request: { relation: "same recorded details", as: 1 } } } },
+        "As before: one batch, then its paths in another order": { calls: [get(0, ["/me/messages", "/me/events"]), get(5, ["/me/events", "/me/messages"])], title: "1 of 2 Work IQ calls had the same recorded request details as an earlier call",
+            lines: [plain(["/me/messages; /me/events", "Mail and Calendar"]), sameAs(["/me/events; /me/messages", "Mail and Calendar"], 1)] },
+        "As before: one model for every call": { calls: answered(["model-main", "model-main"], ...BOTH), title: FINE, setup: setup("Model for both calls: model-main.", { model: "model-main" }) },
+        "As before: two models, each tied to its call's turn": { calls: answered(["model-one", "model-two"], ...BOTH), title: FINE, setup: setup("Model for both calls: model-one for call 1; model-two for call 2.", { model: "model-one for call 1; model-two for call 2" }) },
+    };
+    const wrong = [], returned = [];
+    for (const [row, { calls, leaveOut = [], never, title, lines, joined, setup }] of Object.entries(rows)) {
+        const { issue } = await routes(t, [calls]), text = (await issue(["issue"], { leaveOut })).sent, structured = (await issue(["issueJson"], { leaveOut })).sent, said = titlesIn(text, structured), listed = listedIn(text), given = json(structured);
+        const same = (place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
+        titledAs(title).forEach((expected, at) => same(PLACES[at], said[at], expected));
+        const expected = lines && [...lines.map(lineOf), ...(joined ? [joined] : [])];
+        if (expected) for (let at = 0; at < Math.max(expected.length, listed.length, given.calls.length); at++) { same(`text line ${at + 1}`, listed[at], expected[at]?.text); same(`JSON line ${at + 1}`, given.calls[at], expected[at]?.json); }
+        if (setup) { same("text setup", copied(text).split("\n").find(line => line.startsWith("**Setup:**")), setup.text); same("JSON setup", given.setup, setup.json); }
+        for (const [format, sent] of Object.entries({ text, JSON: structured })) same(`${format} copy, what was left out`, never?.exec(copied(sent))?.[0], undefined);
+        returned.push(`######## ${row}`, copied(text), `[last line] ${said[2]}`, copied(structured), `[last line] ${said[3]}`);
+    }
+    assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
+});

@@ -2206,9 +2206,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         if (!own.length) return noIssue(id, "WIRE has no Work IQ calls for this request");
         const facts = visibleFacts(scenario.failureFacts, anyHidden())?.failures ?? [], log = origin && await withSession(session => workIqLog(session, origin, own)).catch(() => null);
         const versionAt = at => { const { state, span } = workIqAt(log, at); return state === "recorded" ? span.plugins?.map(plugin => plugin.version ?? "no version recorded").join(", ") || "no Work IQ plugin in Copilot's settings" : null; };
+        // The main agent's model isn't a sub-agent's. With an answer's model missing, only a call tied to its turn keeps one; the rest is said of the request.
+        const partial = scenario.originalModel?.status === "partial" ? scenario.originalModel.value : null, agentOf = call => scenario.runFactsReading?.calls?.[call.toolCallId]?.agent;
+        const modelOf = call => agentOf(call)?.scope === "sub-agent" || partial && call.responseModelBasis !== "turn" ? null : call.responseModel;
         const account = { timeZone: snapshot.context.timeZone, failures: facts, ending: issueEnding(run), app: SURFACES[origin] ?? "WIRE can't tell whether this was the app or the CLI",
             copilotVersion: scenario.chatSetup ? scenario.chatSetup.copilotVersion ?? "not recorded" : "none to show",
-            calls: own.map((call, at) => ({ ...call, source: saved.get(`${id}\n${call.toolCallId}`) ?? null, pluginVersion: versionAt(call.startedAt), place: scenario.toolCalls.findIndex(item => item.toolCallId === call.toolCallId),
+            requestModel: partial?.split(/( then |, | \()/).map(part => snapshot.data.modelNames?.[part] || part).join(""),
+            calls: own.map((call, at) => ({ ...call, responseModel: modelOf(call), source: saved.get(`${id}\n${call.toolCallId}`) ?? null, pluginVersion: versionAt(call.startedAt), place: scenario.toolCalls.findIndex(item => item.toolCallId === call.toolCallId),
                 paths: rows[at]?.targets?.map(target => target.path) ?? [],
                 kind: facts.find(entry => entry.toolCallIds?.includes(call.toolCallId))?.kind })),
             request: promptVisible ? requestFor(snapshot, own[0] ?? { interactionId: id }) : null, link: evidenceUrl(snapshot.origin, scenario) };
