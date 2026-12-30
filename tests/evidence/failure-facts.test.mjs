@@ -2695,7 +2695,7 @@ test("a request is found by its date and time, whatever its calls recorded, only
         "10. A saved time without a zone, beside a call that started at 9:04": { at: "2026-03-03 9:04 AM", requests: [savedAs("2026-03-03T09:04:10", "17:04:40", "/me/messages"), newer()], never: /asked Mar|"recordedAt":"2026-03-03T09/, picked: { request: 0, asked: null, text: "Invented request at 2026-03-03T09:04:10", calls: [["/me/messages", "9:04:40 AM", "1 s"]] },
             opens: "1 of this request's Work IQ calls started at 9:04:40 AM on Mar 3, 2026, Los Angeles time. It's the only visible request WIRE found for 9:04 AM." },
         "10. 1:15 AM on the day it comes twice, by the name of the first": { at: "2026-11-01 1:15 AM PDT", requests: [one("2026-11-01T08:15:40", "2026-11-01T08:16:00", "/me/messages"), one("2026-11-01T09:15:20", "2026-11-01T09:16:00", "/me/events")], picked: { request: 0, day: "Nov 1", asked: "1:15 AM", text: "Invented request at 2026-11-01T08:15:40", calls: [["/me/messages", "1:16:00 AM", "1 s"]] },
-            opens: "This request was asked at 1:15:40 AM (UTC-7) on Nov 1, 2026, Los Angeles time. It's the only visible one WIRE found for 1:15 AM." },
+            opens: "This request was asked at 1:15:40 AM (UTC-7) on Nov 1, 2026, Los Angeles time. It's the only visible one WIRE found for 1:15 AM PDT." },
         "16. This computer's own zone, by name": { at: "2026-03-03 9:04 AM Pacific", requests: [one("17:04:10", "17:04:15", "/me/messages"), newer()], picked: { request: 0, asked: "9:04 AM", text: "Invented request at 17:04:10", calls: [["/me/messages", "9:04:15 AM", "1 s"]] },
             opens: "This request was asked at 9:04:10 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:04 AM." },
         "16. Only the same distance from UTC": { at: "2026-03-03 9:52 AM UTC-8", requests: late(), never: /17:52|\/me\/events/, opens: "WIRE looks up times in Los Angeles time only, not UTC-8. What time was it in Los Angeles time?" },
@@ -2761,6 +2761,18 @@ test("a request is found by its date and time, whatever its calls recorded, only
         "Guard. A time with an offset attached": { at: "2026-03-03T09:04:10-08:00", requests: attached(), never: /\/me\//, opens: cantRead("2026-03-03T09:04:10-08:00") },
         "Guard. A time without seconds and an offset attached": { at: "2026-03-03T09:04-08:00", requests: attached(), never: /\/me\//, opens: cantRead("2026-03-03T09:04-08:00") },
         "Guard. A second that doesn't exist": { at: "2026-03-03 9:04:60 AM", requests: [one("17:04:10", "17:04:15", "/me/messages"), one("17:05:00", "17:05:05", "/me/events")], never: /9:05|\/me\//, opens: cantRead("2026-03-03 9:04:60 AM") },
+        // On Nov 1 the clocks in Los Angeles still show summer time in 2025, and no longer after 2 AM in 2026. So 9:20 AM PDT is right in one year and not in the other.
+        "22a. 9:20 AM PDT without a year, with a request then in each of two": { at: "11-01 9:20 AM PDT", requests: [one("2025-11-01T16:20:10", "2025-11-01T16:20:15", "/me/messages"), one("2026-11-01T17:20:10", "2026-11-01T17:20:15", "/me/events")], picked: { request: 0, day: "Nov 1, 2025", asked: "9:20 AM", text: "Invented request at 2025-11-01T16:20:10", calls: [["/me/messages", "9:20:15 AM", "1 s"]] },
+            opens: "This request was asked at 9:20:10 AM on Nov 1, 2025, Los Angeles time. It's the only visible one WIRE found for 9:20 AM PDT on Nov 1 of any year." },
+        // A request at 9:20 AM PST isn't one, and doesn't decide whether the name can be right. The answer is the same with it and without it.
+        ...Object.fromEntries([["only a request at 9:20 AM PST", "2026-11-01T17:20:10"], ["no request at 9:20 AM", "2026-11-01T20:00:10"]].map(([what, time], index) => [`22${"bc"[index]}. 9:20 AM PDT without a year, and ${what}`, { at: "11-01 9:20 AM PDT", requests: [one(time, time.replace(/10$/, "15"), "/me/events")], never: /2026|PST|not PDT|\/me\//,
+            opens: "WIRE found no visible request asked, or Work IQ call started, at 9:20 AM PDT on Nov 1 of any year, Los Angeles time, in the times it could use. Should it check the whole hour, 9:00 to 9:59 AM PDT?" }])),
+        // The clocks skip 2:30 AM on March 8 in 2026, not in 2025. The other request is an hour after it by the clock in 2026.
+        "22d. Around 2:30 AM Pacific without a year, with a request in a year that has it": { at: "03-08 ~2:30 AM Pacific", requests: [one("2025-03-08T10:50:10", "2025-03-08T10:50:15", "/me/messages"), one("2026-03-08T10:30:10", "2026-03-08T10:30:15", "/me/events")], picked: { request: 0, day: "Mar 8, 2025", asked: "2:50 AM", text: "Invented request at 2025-03-08T10:50:10", calls: [["/me/messages", "2:50:15 AM", "1 s"]] },
+            opens: "This request was asked at 2:50:10 AM on Mar 8, 2025, Los Angeles time. It's the only visible one WIRE found for around 2:30 AM (2:00 to 3:00 AM) on Mar 8 of any year." },
+        "22e. Around 2:45 AM Pacific on the day the clocks skip it, with a request at 3:05 AM": { at: "2026-03-08 ~2:45 AM Pacific", like: "2026-03-08 ~2:45 AM", requests: [one("2026-03-08T10:05:10", "2026-03-08T10:05:15", "/me/messages"), one("2026-03-08T09:50:10", "2026-03-08T09:50:15", "/me/events")], picked: { request: 0, day: "Mar 8", asked: "3:05 AM", text: "Invented request at 2026-03-08T10:05:10", calls: [["/me/messages", "3:05:15 AM", "1 s"]] },
+            opens: "This request was asked at 3:05:10 AM on Mar 8, 2026, Los Angeles time. It's the only visible one WIRE found for around 2:45 AM (2:15 to 3:15 AM)." },
+        "22f. 9:20 AM EST without a year": { at: "11-01 9:20 AM EST", requests: [one("2026-11-01T17:20:10", "2026-11-01T17:20:15", "/me/events")], never: /9:20|2026|\/me\//, opens: "WIRE looks up times in Los Angeles time only, not EST. What time was it in Los Angeles time?" },
     };
     const wrong = [], returned = [], linkOf = (read, id) => `http://wire.invalid/request?record=${read.snapshot.scenarios.find(item => item.scenarioId === `request-${id}`).interactionBookmark}`;
     const same = (row, place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
@@ -2986,6 +2998,50 @@ test("a request is found by its date and time, whatever its calls recorded, only
     const firstToday = await page("7. Eleven today, first page", { at: "9:04 AM" }, "WIRE found 11 visible requests for 9:04 AM today, Dec 20, 2026, Los Angeles time. These are 1 to 10 of 11. Which one do you mean?", same9(ORDER.slice(0, 10), 1), {}, true, today);
     clock.now = "2026-12-21T09:00:00Z";
     await page("7. Eleven that day, second page after midnight", firstToday.at(-1)?.next, "WIRE found 11 visible requests for 9:04 AM on Dec 20, 2026, Los Angeles time. This is 11 of 11. Is it the one you mean?", same9(ORDER.slice(10), 11), {}, false, today);
+
+    // Row 21. A list is one search. Every page and "Start again" look in the first page's own day and no further, whatever the clock says by then.
+    // Each `next` is followed as WIRE gave it. How it keeps the search is WIRE's to write, so only its length is checked.
+    const two = n => String(n).padStart(2, "0"), numbered = (ids, first, say) => ids.map((id, index) => [`${first + index}. ${say(id)}`, id]);
+    // One page, with the day of every request its choices open.
+    const pageOn = async (row, read, next, opens, labels, days, topics, more) => {
+        const given = await page(row, next, opens, labels, topics, more, read), opened = given.filter(choice => choice.next.record).map(choice => read.snapshot.scenarios.find(item => item.interactionBookmark === choice.next.record)?.userPrompt.sourceTimestamp);
+        same(row, "the days its choices are from", [...new Set(opened.map(time => time && new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", dateStyle: "medium" }).format(new Date(time))))], days);
+        return given.find(choice => choice.next.at)?.next;
+    };
+    // 21a. Asked at 11:58 PM. By 12:06 AM a request from 12:05 AM is saved, which "around 11:50 PM" would reach if it could go past the day.
+    const TODAY = ["Dec 20, 2026"], reasoning = { about: ["reasoning"] }, lateClock = { now: "2026-12-21T07:58:00Z" }, lateList = await open(Array.from({ length: 21 }, (_, n) => one(`2026-12-21T07:55:${two(n)}`, `2026-12-21T07:56:${two(n)}`, "/me/messages")), { clock: lateClock });
+    const lateIds = Array.from({ length: 21 }, (_, n) => 20 - n), lateSays = id => `Asked at 11:55:${two(id)} PM · Mail (workiq-fetch /me/messages)`, lateOpens = (day, which) => `WIRE found 21 visible requests for around 11:50 PM (11:20 to 11:59 PM) ${day}, Los Angeles time. ${which}`;
+    const lateSecond = await pageOn("21a. Around 11:50 PM PT, first page before midnight", lateList, { at: "~11:50 PM PT", ...reasoning }, lateOpens("today, Dec 20, 2026", "These are 1 to 10 of 21. Which one do you mean?"), numbered(lateIds.slice(0, 10), 1, lateSays), TODAY, reasoning, true);
+    lateClock.now = "2026-12-21T08:06:00Z";
+    await lateList.refresh([one("2026-12-21T08:05:00", "2026-12-21T08:05:05", "/me/events")]);
+    const lateThird = await pageOn("21a. Around 11:50 PM PT, second page after midnight", lateList, lateSecond, lateOpens("on Dec 20, 2026", "These are 11 to 20 of 21. Which one do you mean?"), numbered(lateIds.slice(10, 20), 11, lateSays), TODAY, reasoning, true);
+    await pageOn("21a. Around 11:50 PM PT, third page", lateList, lateThird, lateOpens("on Dec 20, 2026", "This is 21 of 21. Is it the one you mean?"), numbered(lateIds.slice(20), 21, lateSays), TODAY, reasoning, false);
+
+    // 21b. Two times of day, each kept to Dec 20. One request is from 11:50 PM the evening before. One more from Dec 20 is saved after the first page.
+    const early = n => one(`2026-12-20T08:15:${two(n)}`, `2026-12-20T08:16:${two(n)}`, "/me/messages"), eveBefore = () => one("2026-12-20T07:50:00", "2026-12-20T07:50:05", "/me/events"), elevens = () => Array.from({ length: 11 }, (_, n) => early(n));
+    const bothList = await open([...elevens(), one("2026-12-20T20:15:00", "2026-12-20T20:16:00", "/me/drives"), eveBefore()]);
+    const bothSays = id => id === 11 ? "Asked at 12:15:00 PM · Files (workiq-fetch /me/drives)" : id === 13 ? "Asked at 12:20:00 AM · People (workiq-fetch /me/contacts)" : `Asked at 12:15:${two(id)} AM · Mail (workiq-fetch /me/messages)`;
+    const RANGE = "around 12:10 AM (12:00 to 12:40 AM) or 12:10 PM (11:40 AM to 12:40 PM)", bothOpens = (count, day, which) => `WIRE found ${count} visible requests for ${RANGE} ${day}, Los Angeles time. ${which} Which one do you mean?`;
+    const bothSecond = await pageOn("21b. Around 12:10, first page", bothList, { at: "~12:10", ...reasoning }, bothOpens(12, "today, Dec 20, 2026", "These are 1 to 10 of 12."), numbered([11, 10, 9, 8, 7, 6, 5, 4, 3, 2], 1, bothSays), TODAY, reasoning, true);
+    await bothList.refresh([one("2026-12-20T08:20:00", "2026-12-20T08:20:05", "/me/contacts")]);
+    let restart = null;
+    if (!bothSecond) same("21b. Around 12:10, second page after one more was saved", "the page to ask for", bothSecond, "a page");
+    else {
+        const { sent } = await bothList.ask("wire_get_interaction", bothSecond, words("Which of my requests {at} was it?"), "getInteraction"), data = resultData(sent), row = "21b. Around 12:10, second page after one more was saved";
+        same(row, "the question", data.opening, `WIRE can't go on with that list for ${RANGE} on Dec 20, 2026, Los Angeles time. Should it start again?`);
+        same(row, "the choices", data.choices?.map(({ label, next }) => [label, typeof next?.at, next?.at?.length <= 120, next?.about, next?.record ?? null]), [["Start again", "string", true, reasoning.about, null]]);
+        same(row, "any request in it", bothList.snapshot.scenarios.flatMap(item => [item.scenarioId, item.interactionBookmark]).filter(id => sent.includes(`"${id}"`) || sent.includes(`=${id}`)), []);
+        returned.push(`######## ${row}`, sent);
+        restart = data.choices?.find(choice => choice.label === "Start again")?.next;
+    }
+    const restarted = await pageOn("21b. Around 12:10, started again", bothList, restart, bothOpens(13, "on Dec 20, 2026", "These are 1 to 10 of 13."), numbered([11, 13, 10, 9, 8, 7, 6, 5, 4, 3], 1, bothSays), TODAY, reasoning, true);
+    await pageOn("21b. Around 12:10, second page of the new list", bothList, restarted, bothOpens(13, "on Dec 20, 2026", "These are 11 to 13 of 13."), numbered([2, 1, 0], 11, bothSays), TODAY, reasoning, false);
+
+    // 21c. With the date said, the same time still reaches into the evening before, on both pages.
+    const saidList = await open([...elevens(), eveBefore()]), saidOpens = which => `WIRE found 12 visible requests for around 12:10 AM (11:40 PM the day before to 12:40 AM) on Dec 20, 2026, Los Angeles time. ${which} Which one do you mean?`;
+    const saidSays = id => id === 11 ? "Asked at 11:50:00 PM on Dec 19, 2026 · Calendar (workiq-fetch /me/events)" : `Asked at 12:15:${two(id)} AM on Dec 20, 2026 · Mail (workiq-fetch /me/messages)`;
+    const saidSecond = await pageOn("21c. Around 12:10 AM with its date, first page", saidList, { at: "2026-12-20 ~12:10 AM" }, saidOpens("These are 1 to 10 of 12."), numbered([10, 9, 8, 7, 6, 5, 4, 3, 2, 1], 1, saidSays), TODAY, {}, true);
+    await pageOn("21c. Around 12:10 AM with its date, second page", saidList, saidSecond, saidOpens("These are 11 to 12 of 12."), numbered([0, 11], 11, saidSays), ["Dec 20, 2026", "Dec 19, 2026"], {}, false);
 
     // Controls: every other way to a request, and a failure or a word, as they work without a time.
     const { textSearchHit } = await import("../../lib/search-text.mjs"), title = "Invented request at 17:00:20";

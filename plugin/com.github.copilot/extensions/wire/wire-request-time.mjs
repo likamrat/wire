@@ -6,6 +6,8 @@ const SECOND = 1000, MINUTE = 60 * SECOND, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
 const FORM = /^(~)?(?:(?:(\d{4})-)?((?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])) )?(~)?(1[0-2]|0?[1-9])(?::([0-5]\d)(?::([0-5]\d))?)?(?: ?([AP])\.?M\.?)?(?: (.+))?$/i;
 // A further page of choices adds where it starts, since pages differ in size, and a mark of the list it goes on with.
 const PAGE = / from (\d{1,5}) of ([0-9a-f]{12})$/i;
+// WIRE's own mark, for a time without a date: the day its first page was asked, which every later page and "Start again" keep to.
+const KEPT = / \[(\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01]))\]$/;
 const ZONE = /^(?:z|utc|gmt|eastern|central|mountain|pacific|[a-z]{1,4}t|(?:utc|gmt)?[+-]\d{1,2}(?::?\d{2})?|[a-z]+(?: [a-z]+){0,3} time)$/i;
 const NAMED_DAY = /\b(?:today|yesterday|tomorrow|(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:day)?|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b/i;
 // A 24-hour time: any joined to its date by T, otherwise only an hour that AM and PM don't have. Never with anything attached, which rewriting it could lose.
@@ -20,7 +22,7 @@ const pair = (from, word, to) => `${/ [AP]M$/.test(from) && from.slice(-3) === t
 
 /** The time in `at`: whether an instant is in it, and what to say of the requests found by it. Or, when it can't be looked up, what to ask the person (`ask`) or how Copilot writes it (`tell`). */
 export function timeAsked(given, timeZone, now) {
-    const [suffix = "", from = 1, list] = PAGE.exec(given) ?? [], said = given.slice(0, given.length - suffix.length), zone = timeZoneName(timeZone);
+    const [suffix = "", from = 1, list] = PAGE.exec(given) ?? [], marked = given.slice(0, given.length - suffix.length), kept = KEPT.exec(marked)?.[1], said = marked.replace(KEPT, ""), zone = timeZoneName(timeZone);
     const at = said.replace(/(?<![^ ~])(?:12(:00)? )?noon\b/i, (_, exactly = "") => `12${exactly} PM`);
     const clock = new Intl.DateTimeFormat("sv-SE", { timeZone, dateStyle: "short", timeStyle: "medium" }), read = instant => Date.parse(`${clock.format(instant).replace(" ", "T")}Z`), today = dateOf(read(now));
     const [form, near, saidYear, saidDate, about = near, hour, minute, second, half = "AP", named] = FORM.exec(at) ?? [], [clocked, joined, own24 = joined, past, rest = ""] = CLOCK.exec(at) ?? [];
@@ -30,7 +32,7 @@ export function timeAsked(given, timeZone, now) {
         + `the day as a date (today is ${today}, ${zone}), without a year or a date when none was given, and ~ before the time for around. `
         + "Change nothing else, then call wire_get_interaction once more. If that isn't read either, ask the person for the date and time." };
     if (!form) return { ask: unread(said) };
-    const [year, date] = saidDate ? [saidYear, saidDate] : [today.slice(0, 4), today.slice(5)];
+    const own = kept ?? today, isToday = !saidDate && !kept, [year, date] = saidDate ? [saidYear, saidDate] : [own.slice(0, 4), own.slice(5)];
     // The start of that date in a year, and the instants a local reading stands for: none when the clocks skip it, two when it comes twice.
     const startIn = year => { const start = Date.parse(`${year}-${date}`); return dateOf(start).slice(5) === date ? start : NaN; };
     const base = startIn(year ?? 2000);
@@ -45,15 +47,21 @@ export function timeAsked(given, timeZone, now) {
     const within = end => saidDate ? end : Math.min(DAY, Math.max(0, end)), spans = starts.map(start => about ? [within(start - HOUR / 2), within(start + HOUR / 2 + MINUTE)] : [start, start + unit]);
     const crosses = spans.some(([from, to]) => from < 0 || to > DAY);
     const reach = ([from, to]) => pair(`${minuteOf(from)}${from < 0 ? " the day before" : ""}`, "to", `${minuteOf(to - MINUTE)}${to > DAY ? " the day after" : ""}`);
-    const asked = about ? `around ${spans.map((span, i) => `${minuteOf(starts[i])} (${reach(span)})`).join(" or ")}` : minute ? starts.map(exact ? secondOf : minuteOf).join(" or ") : hours;
-    const when = !saidDate ? `today, ${day(base)}` : year ? `on ${day(base)}` : `on ${month(base)} ${Number(date.slice(3))} of any year`;
-    const wanted = `${asked}${!saidDate ? " today" : year && !crosses ? "" : ` ${when}`}`;
-    if (year && !about && !spans.some(([from, to]) => [from, to - Math.min(unit, MINUTE)].some(into => instants(base + into).length))) return { ask: `There was no ${asked} ${when}, ${zone}: the clocks went forward past it. What time was it?` };
+    const time = about ? `around ${spans.map((span, i) => `${minuteOf(starts[i])} (${reach(span)})`).join(" or ")}` : minute ? starts.map(exact ? secondOf : minuteOf).join(" or ") : hours;
+    const when = isToday ? `today, ${day(base)}` : year ? `on ${day(base)}` : `on ${month(base)} ${Number(date.slice(3))} of any year`;
+    // The first and last moments searched on the given dates. Between them a zone's name changes once at most, so they have every name it can go by.
+    const searchedOn = dates => dates.flatMap(start => spans.flatMap(([from, to]) => [from, to - Math.min(unit, MINUTE)]).flatMap(into => instants(start + into)));
+    if (year && !about && !searchedOn([base]).length) return { ask: `There was no ${time} ${when}, ${zone}: the clocks went forward past it. What time was it?` };
     // The names that mean this very zone at an instant, never its distance from UTC, which other zones share.
-    const names = instant => ["short", "long", "shortGeneric", "longGeneric"].map(style => new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: style }).formatToParts(instant).find(part => part.type === "timeZoneName").value)
+    const styles = named ? ["short", "long", "shortGeneric", "longGeneric"].map(style => new Intl.DateTimeFormat("en-US", { timeZone, timeZoneName: style })) : [];
+    const names = instant => styles.map(format => format.formatToParts(instant).find(part => part.type === "timeZoneName").value)
         .filter(name => !/^(?:GMT|UTC)[+-]/.test(name)).concat(zone, timeZone).flatMap(name => [name, name.replace(/ time$/i, "")]).map(name => name.toLowerCase());
-    const isNamed = instant => !named || names(instant).includes(named.toLowerCase()), sample = startIn(year ?? today.slice(0, 4)) || base;
-    if (named && !starts.some(start => instants(sample + start).some(isNamed))) return { ask: ZONE.test(named) ? `WIRE looks up times in ${zone} only, not ${named}. What time was it in ${zone}?` : unread(said) };
+    const isNamed = instant => !named || names(instant).includes(named.toLowerCase());
+    // Refused only when it's right nowhere in the search: in the year given, or in any of enough years for that date to fall on every day of the week. A time the clocks skip has the names just before and after it.
+    const years = year ? [year] : Array.from({ length: 30 }, (_, i) => today.slice(0, 4) - 28 + i), searched = named ? searchedOn(years.map(startIn).filter(Number.isFinite)) : [];
+    if (named && !(searched.length ? searched : searchedOn([base - DAY, base + DAY])).some(isNamed)) return { ask: ZONE.test(named) ? `WIRE looks up times in ${zone} only, not ${named}. What time was it in ${zone}?` : unread(said) };
+    // A name that's right for only part of a year limits what was searched, so it's said with the time.
+    const part = years.every(year => [0, 6].every(index => isNamed(Date.UTC(year, index)))) ? "" : ` ${named}`, asked = `${time}${part}`, wanted = `${asked}${isToday ? " today" : year && !crosses ? "" : ` ${when}`}`;
     // A time that comes twice that day says which one it is.
     const timeOf = instant => {
         const own = read(instant), away = Math.round((own - instant) / MINUTE), size = Math.abs(away), minutes = size % 60 ? `:${String(size % 60).padStart(2, "0")}` : "";
@@ -88,12 +96,12 @@ export function timeAsked(given, timeZone, now) {
         covers(...ends) {
             const [first, last] = ends.map(instant => Number.isFinite(instant) ? dateOf(read(instant)) : null);
             if (!year && !(first && last)) return true;
-            const days = startsFrom(first, last).flatMap(start => spans.flatMap(([from, to]) => [dateOf(start + from), dateOf(start + to - 1)]));
+            const days = startsFrom(first, last).filter(start => !named || searchedOn([start]).some(isNamed)).flatMap(start => spans.flatMap(([from, to]) => [dateOf(start + from), dateOf(start + to - 1)]));
             return days.some(day => (!first || first <= day) && (!last || day <= last));
         },
-        none: gaps => `WIRE found no visible request asked, or Work IQ call started, ${about ? "" : minute ? "at " : "from "}${asked} ${when}, ${zone}, in the times it could use.${gaps}${!saidDate ? " Which day was it?" : minute && !about ? ` Should it check the whole ${exact ? `minute, ${starts.map(minuteOf).join(" or ")}` : `hour, ${hours}`}?` : ""}`,
+        none: gaps => `WIRE found no visible request asked, or Work IQ call started, ${about ? "" : minute ? "at " : "from "}${asked} ${when}, ${zone}, in the times it could use.${gaps}${!saidDate ? " Which day was it?" : minute && !about ? ` Should it check the whole ${exact ? `minute, ${starts.map(minuteOf).join(" or ")}` : `hour, ${hours}`}${part}?` : ""}`,
         stale: `WIRE can't go on with that list for ${asked} ${when}, ${zone}. Should it start again?`,
-        from: Number(from), list, first: `${saidDate ? "" : `${today} `}${at}`,
+        from: Number(from), list, first: `${at}${saidDate ? "" : ` [${own}]`}`,
     };
 }
 const unread = at => `WIRE can't look up "${at}" as a time. What time was it? For example, 9:04 AM, or around 9 AM on March 3.`;
