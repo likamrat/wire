@@ -200,7 +200,7 @@ function errorShown({ owner, status, statusInWords, code, says, text, gap, missi
 
 const several = outcome => outcome.replace(/^has/, "have");
 const ended = kind => [call => call.outcome === kind, several(OUTCOME[kind]), call => `${labelOf(call)} ${OUTCOME[kind]}`];
-// What the title can rest on, in the order it leads: which calls, then how several and how one of them are said.
+// What the title can rest on, in the order it leads: which calls, then how several and how one of them are said, and after another finding.
 const FINDINGS = {
     failure: [call => call.outcome === "failure", "failed"],
     partial: ended("partial"), transport: ended("transport"), unended: ended("unended"), unknown: ended("unknown"),
@@ -208,7 +208,7 @@ const FINDINGS = {
     again: [call => SAME.has(call.relation?.kind), "had the same recorded request details as an earlier call"],
     next: [call => call.relation?.kind === "next-page", "asked for a next page"],
     unsure: [call => call.relation?.kind === "unsaved" || PAGING.has(call.relation?.kind) && !isA("next", call), "may repeat or continue an earlier call"],
-    statuses: [call => call.statuses, "completed with recorded statuses that disagree", call => `${labelOf(call)} completed; its recorded statuses disagree`],
+    statuses: [call => call.statuses, "completed with recorded statuses that disagree", call => `${labelOf(call)} completed; its recorded statuses disagree`, "had conflicting recorded statuses (not a separate outcome)"],
     changed: [call => call.relation?.kind === "changed-request", "asked for the same operation with different recorded details"],
 };
 const PROBLEMS = ["failure", "partial", "transport", "unended", "unknown", "entries"];
@@ -224,7 +224,7 @@ function headline(calls, later, asked, ending) {
     const [[lead, own], ...rest] = groups, [, many, one] = FINDINGS[lead];
     // Asking the same operation for something else is ordinary: it leads when nothing else does, and one such call shows it.
     const also = rest.filter(([kind]) => PROBLEMS.includes(kind) || !PROBLEMS.includes(lead) && kind !== "changed")
-        .map(([kind, list]) => `${count(list.length, kind === "entries" ? "completed call" : "call")} ${list.length === 1 && OUTCOME[kind] || FINDINGS[kind][1]}`);
+        .map(([kind, list]) => `${count(list.length, kind === "entries" ? "completed call" : "call")} ${list.length === 1 && OUTCOME[kind] || FINDINGS[kind][3] || FINDINGS[kind][1]}`);
     const alike = calls.every(call => labelOf(call) === labelOf(calls[0])), among = alike ? `${calls.length} ${labelOf(own[0])} calls` : all;
     const operation = own.every(call => labelOf(call) === labelOf(own[0])) ? ` (${labelOf(own[0])})` : "";
     const title = lead === "changed" ? `The same operation was requested with different recorded details${operation}` : lead === "failure" ? failureTitle(own, calls, later) : one && own.length === 1 ? one(own[0]) : `${own.length} of ${among} ${many}`;

@@ -2158,3 +2158,46 @@ test("a very long issue gives up quotes and joins identical failures before it g
     const quiet = await routes(t, [[attempt("fetch", 0, slow)]]);
     assert.doesNotMatch((await quiet.issue(["issue"], { leaveOut: ["Bakery"], include: { calls: ["bakery list"] } })).sent.split("For you, not part")[1].split("Original request")[0], /bakery/i);
 });
+
+// The whole line an issue's title is on, everywhere it's given: its heading, its JSON and the closing sentence, which is the last line of what's sent.
+const PLACES = ["text heading", "JSON title", "text closing", "JSON closing"];
+const titlesIn = (text, structured) => [copied(text).split("\n").find(line => line.startsWith("## ")), json(structured).title, ...[text, structured].map(sent => sent.split("\n").at(-1))];
+const titledAs = title => { const closing = `WIRE's closing sentence for task_complete, not your reply: ${title}.`; return [`## ${title}`, title, closing, closing]; };
+const listedIn = text => copied(text).split(/^(?=- \*\*Calls? )/m).slice(1).map(line => line.split("\n\n")[0].trimEnd());
+
+test("an issue about paging gives each call only its own recorded outcome, and says which calls' recorded statuses disagree", async t => {
+    // A call's statuses: one its result gives twice alike, or two that disagree, in its fields and then in its text.
+    const at = (path, second, error, statuses, more) => attempt("fetch", second, error, { requestArgs: { entityUrls: [path] }, completedAt: new Date(Date.UTC(2026, 11, 20, 18, 0, second + 1)).toISOString(),
+        resultEvidence: { version: 1, source: "sdk-result", applicationError: false, resultCount: 1, contentStatus: "body-excluded",
+            ...(statuses.length === 2 ? { statusCode: null, statusConflict: { structured: statuses[0], text: statuses[1] } } : { statusCode: statuses[0] }) }, ...more });
+    const firstPage = at("/me/messages", 0, null, [200], { nextPage: { version: 1, status: "present" } }), nextPage = more => at("/me/messages?$skiptoken=A", 5, null, [202, 204], more);
+    // Beside its calls, each case has what those records say: the whole title, and every call's own line.
+    const cases = {
+        "Two failed calls": { calls: [at("/me/messages", 0, slow, [500, 503]), at("/me/messages", 5, slow, [429, 504])],
+            title: "1 of 2 workiq-fetch /me/messages calls had the same recorded request details as an earlier call; also 2 calls failed and 2 calls had conflicting recorded statuses (not a separate outcome)",
+            lines: ["1 failed; 500 and 503", "2 failed; 429 and 504; same request as 1"] },
+        "A completed first page, then a call that ended with no recorded outcome": { calls: [firstPage, nextPage({ toolSucceeded: null, reportedOutcome: "unknown", completionEventId: null })],
+            title: "1 of 2 workiq-fetch /me/messages calls asked for a next page; also 1 call ended with no recorded outcome and 1 call had conflicting recorded statuses (not a separate outcome)",
+            lines: ["1 completed; no disagreement", "2 ended with no recorded outcome; 202 and 204; next page after 1"] },
+        "The same, but the second call completed": { calls: [firstPage, nextPage()],
+            title: "1 of 2 workiq-fetch /me/messages calls asked for a next page; also 1 call had conflicting recorded statuses (not a separate outcome)",
+            lines: ["1 completed; no disagreement", "2 completed; 202 and 204; next page after 1"] },
+    };
+    const lineOf = line => [`${/^- \*\*Call (\d+)\*\*/.exec(line)?.[1]} ${/\(Mail\) ([^.(]+?)(?: \([^)]*\))?\./.exec(line)?.[1]}`,
+        /Its recorded statuses disagree: its result's fields say HTTP (\d+); its result's text says HTTP (\d+)\./.exec(line)?.slice(1).join(" and ") ?? (/disagree|conflict/.test(line) ? "a disagreement without its statuses" : "no disagreement"),
+        ...(/Same recorded request details/.test(line) ? [`same request as ${/ as call (\d+)\./.exec(line)?.[1]}`] : []), ...(/this call requested one/.test(line) ? [`next page after ${/Call (\d+)'s result/.exec(line)?.[1]}`] : [])].join("; ");
+    const fieldsOf = ({ call: number, outcome, statuses, request }) => [`${number} ${outcome}`, statuses ? `${statuses["its result's fields"]} and ${statuses["its result's text"]}` : "no disagreement",
+        ...(request ? [`${{ "same recorded details": "same request as", "next page": "next page after" }[request.relation] ?? request.relation} ${request.as}`] : [])].join("; ");
+
+    const wrong = [], returned = [];
+    for (const [name, { calls, title, lines }] of Object.entries(cases)) {
+        const { issue } = await routes(t, [calls]), text = (await issue(["issue", "paging"])).sent, structured = (await issue(["issueJson", "paging"])).sent, facts = json(structured);
+        const said = titlesIn(text, structured), listed = listedIn(text), check = (place, found, expected) => { if (found !== expected) wrong.push(`${name}, ${place}\n    says: ${found}\n    recorded: ${expected}`); };
+        titledAs(title).forEach((expected, at) => check(PLACES[at], said[at], expected));
+        check("text call lines", listed.map(lineOf).join(" | "), lines.join(" | "));
+        check("JSON call lines", facts.calls.map(fieldsOf).join(" | "), lines.join(" | "));
+        check("calls counted instead of listed", [...(copied(text).match(/^\d+ more calls? .*$/gm) ?? []), ...(facts.notListed ?? []).map(rest => JSON.stringify(rest))].join(" | "), "");
+        returned.push(name, ...said, ...listed, ...facts.calls.map(line => JSON.stringify(line)));
+    }
+    assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
+});
