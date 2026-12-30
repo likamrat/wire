@@ -7,6 +7,7 @@
 // Built only from the request and the result's visible data; never about hidden activity.
 import { beforeMark, denial, entriesSaid, errorIn, HIDDEN_NOTE, inQuotes, ONE_ID, oneAnswer, onOneLine, plain, quoted, settled, stillSays, summaryOf, together, unlinked, unsaid } from "./wire-entry-errors.mjs";
 import { failureResult } from "./wire-tool-error.mjs";
+import { issueAnswer, noIssue } from "./wire-issue.mjs";
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 export const SURFACES = { app: "Copilot app", "cli-windows": "Copilot CLI on Windows", "cli-wsl": "Copilot CLI in WSL" };
@@ -787,7 +788,7 @@ export function answerText(guided) {
         .map(([key, value]) => [key, ["answerBlock", "listBlock", "updateNote", ...closing].includes(key) || (later && ["opening", "retryLines"].includes(key)) || (["groupLines", "seriesLines", "failureLines", "standout"].includes(key) && shownIn(guided.answerBlock, value)) || (guided.chartRequired && ["chartBlock", "shareBlock"].includes(key)) ? SHOWN : key === "groups" ? once(value) : value]));
     // The closing sentence ends the result, one line with nothing after it, so it can't run on into the answer or the data.
     const closingLine = typeof guided.closingSentence === "string" ? `\n\n${CLOSING_MARK} ${guided.closingSentence}` : "";
-    return `${ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}${closingLine}`;
+    return `${guided.issue ? guided.reply : ANSWER_LEAD}\n\n${parts.join("\n\n")}\n\n${DATA_MARK}\n${JSON.stringify(data)}${closingLine}`;
 }
 // The JSON object in a tool's text, whether it's all JSON or a ready answer followed by its data.
 const dataAt = value => { const at = value.indexOf(DATA_MARK), end = value.lastIndexOf(`\n\n${CLOSING_MARK}`); return at < 0 ? [0, value.length] : [at + DATA_MARK.length, end > at ? end : value.length]; };
@@ -2735,9 +2736,12 @@ async function unsettled(tool, input, run, { note = null } = {}) {
         return over(brief) ? preparedResult(tool, input, prepare(withoutCutoffs(facts)), note) : brief;
     } catch (error) {
         // A rejection is WIRE correctly refusing; it isn't presented as a failed tool call.
-        const rejection = rejectionOf(error);
-        if (rejection) return { textResultForLlm: JSON.stringify(rejection), resultType: "success" };
-        return failureResult(tool, error);
+        const rejection = rejectionOf(error), why = error?.code === "interaction_hidden" ? "the request is hidden in WIRE"
+            : error?.code ? "WIRE couldn't read that request" : "something went wrong in WIRE while preparing it";
+        const { issue, answer } = input?.issueAsked || input?.issueJsonAsked ? noIssue(null, why) : {};
+        if (rejection) return { textResultForLlm: JSON.stringify({ ...rejection, issue, ...(issue && { answer }) }), resultType: "success" };
+        const failure = failureResult(tool, error);
+        return issue ? { ...failure, textResultForLlm: JSON.stringify({ ...JSON.parse(failure.textResultForLlm), issue, answer }) } : failure;
     }
 }
 
@@ -2769,6 +2773,7 @@ const NONE = Symbol("no closing sentence");
 export function closingOf(tool, out, input = {}) {
     if (!out || typeof out !== "object" || Array.isArray(out) || (out.responseType ?? "value") !== "value") return null;
     if (out.sourceCoverage || out.incidentAnswer) return out.finding;
+    if (out.issue) return out.finding ? `${out.finding}.` : null;
     const p = out.say?.phrases ?? {};
     // A Work IQ SDK question closes on the SDK sentence the answer gives, never on a plugin version that would read as the SDK's.
     const sdk = input.sdkAsked ? out.workIq?.sdk ?? /^- Work IQ SDK: (.+)$/m.exec(out.workIqLines ?? "")?.[1] ?? null : null;
@@ -4083,6 +4088,8 @@ export function guide(tool, input, result) {
     if (!result || typeof result !== "object" || Array.isArray(result)) return result;
     if (["wire_find_failures", "wire_query"].includes(tool) && typeof result.unreadChats === "string") result = { ...result, unreadChats: namedUnread(result) };
     const responseType = result.responseType ?? "value";
+    if (result.issue) return result;
+    if (result.account) return issueAnswer(input, result, answer => fitsWhole(tool, input, { ...answer, closingSentence: `${answer.finding}.` }, NOTICE_ROOM));
     if (responseType === "value" && tool === "wire_eval_patterns" && input?.incidentAsked && result.incident) return incidentAnswer(result, result.incident);
     const group = responseType === "value" && tool === "wire_find_failures" && singleFailureGroup(input, result);
     if (group) {

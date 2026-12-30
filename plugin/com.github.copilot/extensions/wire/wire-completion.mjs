@@ -193,7 +193,8 @@ const ABOUT = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "workIqAsk
     ending: "endingAsked", timing: "timingAsked", elapsed: "elapsedAsked", entries: "entriesAsked", reasoning: "reasoningAsked",
     failure: "failureAsked", paging: "pageAsked", run: "runAsked", chatErrors: "chatErrorsAsked", textSize: "textSizeAsked", requestContext: "requestContextAsked",
     resultMetadata: "resultMetadataAsked", completion: "completionAsked", replyAvailability: "replyAvailabilityAsked", modelDetails: "modelDetailsAsked",
-    usageDetails: "usageDetailsAsked", unkept: "unkeptAsked", copilotFailure: "copilotFailureAsked", pageMarker: "pageMarkerAsked" };
+    usageDetails: "usageDetailsAsked", unkept: "unkeptAsked", copilotFailure: "copilotFailureAsked", pageMarker: "pageMarkerAsked",
+    issue: "issueAsked", issueJson: "issueJsonAsked" };
 export function askedAbout(toolName, input) {
     if (toolName !== "wire_get_interaction" || !input || !("about" in input)) return input;
     const { about, ...rest } = input;
@@ -344,6 +345,8 @@ export function createCompletionGuard() {
         words() { return question; },
         // The failure read selects the request. Its settings lookup still describes that failure, not the whole day.
         withFailureContext(toolName, input) {
+            // An issue covers the whole request and is checked against what Copilot sent, so nothing is added to it.
+            if (input?.issueAsked || input?.issueJsonAsked) return input;
             if (toolName !== "wire_get_interaction" || !selectedFailure || !(input.workIqAsked || input.unkeptAsked || input.failureOffsetAsked) || input.previousOf) return input;
             if (selectedFailure.interactionId === input.interactionId)
                 return { ...input, selectedFailureId: selectedFailure.toolCallId, failureMentioned: true };
@@ -495,7 +498,7 @@ export function createCompletionGuard() {
                 else if (toolName === "wire_suggest_prompts" && (sent?.answerBlock || sent?.promptsBlock))
                     pending = promptsReply(suggestions ?? sent);
                 else if (toolName === "wire_update" && sent?.reply && sent.answer && !sent.question) pending = sent.reply;
-                else if (sent?.reply || String(text ?? "").startsWith(ANSWER_LEAD)) {
+                else if (sent?.reply || sent?.issue === "prepared" || String(text ?? "").startsWith(ANSWER_LEAD)) {
                     // A lookup, verdict, single diagnosis or share chart can disappear into a tool-call turn.
                     // A saved deck's answer is short and easy to leave in a completion summary: it gets its own response turn too.
                     pending = sent?.listMark || sent?.verdict || sent?.parts?.length === 1 || sent?.shareBlock || sent?.tokenLines || toolName === "wire_save_findings_deck" ? ANSWER_TURN : POST_FIRST;

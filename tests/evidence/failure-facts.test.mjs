@@ -11,8 +11,8 @@ import { failureMetadata } from "../../lib/history.mjs";
 import { currentStatePayload } from "../../lib/server.mjs";
 import { replaceEvidence } from "../../lib/store.mjs";
 import { createCollectionStatus } from "../../lib/collection-status.mjs";
-import { calendarWeek, createWireEvidence } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
-import { askedAbout } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
+import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
+import { askedAbout, createCompletionGuard } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
 import { closingOf, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
 import { keptWords } from "../../plugin/com.github.copilot/extensions/wire/wire-entry-errors.mjs";
 import { collectFindings } from "../../plugin/skills/wire-findings-deck/deck/collect.mjs";
@@ -250,25 +250,45 @@ function attempt(name, second, error, change = {}) {
     return { ...call(`${name}-${second}`, `workiq-${name}`, new Date(Date.UTC(2026, 11, 20, 18, 0, second)).toISOString(), 2000, error && failureMetadata({ success: false, error }), requestArgs),
         requestedApiPath: Object.values(requestArgs).flat().find(value => String(value).startsWith("/")) ?? null, ...change };
 }
+// An invented chat's own record, read a page at a time the way the app gives it: every event names the one before it.
+function inventedChat() {
+    const events = [], add = (type, data = {}, more = {}) => { events.push({ id: `event-${events.length}`, parentId: events.at(-1)?.id ?? null, type, data, ...more }); return events.at(-1); };
+    add("session.start");
+    add("user.message", { content: "What happened? Help me prepare an issue for the Work IQ product team." });
+    return { events, add, read: async ({ cursor = "0" }) => { const from = Number(cursor), page = events.slice(from, from + 3); return { events: page, cursor: String(from + page.length), hasMore: from + page.length < events.length, cursorStatus: "ok" }; } };
+}
 // Each request is its calls; `record` on them changes the record they're kept in.
-async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US") {
-    const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls, ...calls.record }));
+async function routes(t, requests, change = snapshot => snapshot, chatOf = () => "invented-chat", dates = {}, unread = [], locale = "en-US", { record = {}, status = {}, chat = inventedChat(), hidden = false } = {}) {
+    const records = requests.map((calls, index) => ({ ...fixture(`request-${index}`), ...record, sourceSessionId: chatOf(index), capturedAt: calls[0].startedAt, toolCalls: calls, ...calls.record }));
     const { context } = await privateFixture(t, records), timeContext = { timeZone: "UTC", locale };
     // Chats WIRE could read only in part, as its own check of each chat's history records them.
     if (unread.length) await replaceEvidence(context, kept => ({ records: kept, importCoverage: { counts: { includedSessions: records.length, includedProjects: 1 },
         roster: records.map(({ sourceSessionId: sessionId }) => ({ sessionId, eligible: true, scanned: true, ...(unread.includes(sessionId) && { cursor: { oversizedLines: 1 } }) })) } }));
     const snapshot = change(await currentStatePayload(context, undefined, { layer: "tool", groupBy: "endpoint", filters: { scope: "all", ...dates }, limit: 100, timeContext }));
-    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: new Set(), unknown: false }),
-        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : {}) });
+    const evidence = createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), now: () => new Date("2026-12-21T03:00:00Z"), timeContext: () => timeContext, hiddenCards: () => ({ refs: new Set(hidden ? snapshot.scenarios.map(item => item.cardVisibilityRef) : []), unknown: false }), readChat: chat.read,
+        fetchImpl: async url => Response.json(url.endsWith("/api/session") ? { capability: "a".repeat(64) } : url.endsWith("/api/snapshot") ? snapshot : url.endsWith("/api/collection/status") ? status : {}) });
     const day = { from: "2026-12-20", to: "2026-12-20" };
-    const ask = async (tool, asked, words, run) => {
-        const input = calendarWeek(tool, askedAbout(tool, asked), words, evidence), { textResultForLlm: sent, guided } = await toolResult(tool, input, () => evidence[run](input));
+    // Everything the plugin does to an input before a tool reads it, in its order (extension.mjs).
+    const guard = createCompletionGuard(), rewritten = (tool, asked, words) => {
+        const input = outcomesNotTrend(tool, successOverTime(tool, calendarWeek(tool, askedAbout(tool, asked), words, evidence), words), words);
+        return guard.withFailureContext(tool, guard.withPriorMeasure(tool, guard.withSourceCoverage(tool, input)));
+    };
+    const ask = async (tool, asked, words, run, callId) => {
+        const input = rewritten(tool, asked, words), { textResultForLlm: sent, guided = {} } = await toolResult(tool, input, () => evidence[run](input, callId));
         const lines = [guided.answerBlock, ...(guided.failuresByReason ?? []), ...(guided.parts ?? []).map(part => part.line), ...(guided.otherParts ?? []), guided.retryLines, guided.failureLines];
         return { text: lines.filter(Boolean).join("\n"), closing: closingOf(tool, guided, input), sent, pages: guided.pages };
     };
     const results = createRecordedResults({ screen: true }), first = snapshot.scenarios.find(item => item.scenarioId === "request-0");
     const failed = first.toolCalls.filter(item => item.toolSucceeded === false);
-    return { snapshot, evidence, results, day, failed, ask,
+    return { snapshot, evidence, results, day, failed, guard, ask,
+        // `recorded`: what the chat's record holds for this call, when it isn't what WIRE received.
+        chat, issue: async (about, more = {}, recorded = args => args) => {
+            const args = { interactionId: "request-0", about, ...more }, { id } = chat.add("tool.execution_start", { toolName: "wire_get_interaction", arguments: recorded(args) });
+            chat.events.at(-1).data.toolCallId = id;
+            const answer = await ask("wire_get_interaction", args, "What happened? Help me prepare an issue for the Work IQ product team.", "getInteraction", id);
+            chat.add("tool.execution_complete", { toolCallId: id, success: true, result: { content: answer.sent } });
+            return answer;
+        },
         card: { text: straight(results.failureGuide(results.groupCall(failed), failed.length)?.step ?? results.failureMessage(failed[0])?.next) },
         byCard: await ask("wire_get_interaction", { interactionId: "request-0", about: ["failure"] }, "Why did this fail?", "getInteraction"),
         byDate: await ask("wire_find_failures", { ...day, asked: ["one"] }, "Why did this fail on Dec 20?", "findFailures"),
@@ -1552,4 +1572,589 @@ test("guard: narrow questions aren't asked for support IDs, a missing ID stays m
     const { present } = await about(["ids"], "What are the request IDs?");
     assert.match(present, /give `idLines` as written, each ID with its label/);
     assert.match(present, /those belong to that error, never to a Work IQ call/);
+});
+
+// What the person copies is everything the tool returns before its private part.
+const copied = said => said.split("**For you, not part of the issue**")[0];
+
+test("an issue about one request says what happened, in order, without the chat's name or prompt, and its JSON says the same", async t => {
+    const messages = { requestArgs: { entityUrls: ["/me/messages?$top=25"] } }, next = { requestArgs: { entityUrls: ["/me/messages?$top=25&$skiptoken=INVENTED"] } };
+    const ends = second => ({ completedAt: new Date(Date.UTC(2026, 11, 20, 18, 0, second + 2)).toISOString() }), page = status => ({ nextPage: { version: 1, status } });
+    const calls = [attempt("fetch", 0, slow, { ...messages, ...ends(0) }), attempt("fetch", 12, slow, { ...messages, ...ends(12) }),
+        attempt("fetch", 30, null, { ...messages, ...ends(30), ...page("present") }), attempt("fetch", 36, null, { ...next, ...ends(36), ...page("absent") })];
+    const finished = snapshot => ({ ...snapshot, modelNames: { "model-a": "Model A" },
+        analytics: { ...snapshot.analytics, calls: snapshot.analytics.calls.map(call => ({ ...call, responseModel: "model-a" })) },
+        scenarios: snapshot.scenarios.map(scenario => ({ ...scenario, runFactsReading: { version: 1, calls: {}, run: { kept: true, ending: { kind: "finished", text: "Finished: Copilot sent its final reply" } } } })) });
+    const check = { observedAt: "2026-12-20T17:00:00Z", confirmedAt: "2026-12-20T19:00:00Z", plugins: [{ id: "workiq", version: "1.4.0", enabled: true, mcpConfig: "read", servers: [] }] };
+    const { issue } = await routes(t, [calls], finished, undefined, undefined, undefined, undefined, {
+        record: { sourceSessionName: "Inbox tidy", chatSetup: { version: 1, copilotVersion: "1.0.5", reasoningEffort: null },
+            userPrompt: { text: "Find my unread mail from the invented bakery", status: "full", provenance: "human-authored" } },
+        status: { sources: { app: { workIq: { recordedSince: "2026-12-01T08:00:00Z", current: check, spans: [check], spanCount: 1 } } } } });
+
+    const text = copied((await issue(["issue"])).sent);
+    assert.doesNotMatch(text, /Inbox tidy|Find my unread|\/request\?record=|wire\.invalid/, "the person copies this: no chat name, prompt or local link");
+    assert.ok(text.includes(`## workiq-fetch /me/messages failed twice (WIRE's category: Timed out); call 3, with the same recorded request, completed
+
+Dec 20, 2026. Times are UTC. Calls are numbered in the order they started.
+
+**What happened**
+- **Call 1**, 6:00:00 to 6:00:02 PM: workiq-fetch /me/messages (Mail) failed. The call's error: "MCP error 1004: Work IQ took too long to respond"
+- **Call 2**, 6:00:12 to 6:00:14 PM: workiq-fetch /me/messages (Mail) failed. Same recorded request details and same error text as call 1.
+- **Call 3**, 6:00:30 to 6:00:32 PM: workiq-fetch /me/messages (Mail) completed. Same recorded request details as call 1. Its result indicated another page.
+- **Call 4**, 6:00:36 to 6:00:38 PM: workiq-fetch /me/messages (Mail) completed. Call 3's result indicated another page; this call requested one. Its result had no next-page marker.
+
+**How it ended:** Copilot sent its final reply.
+
+**Setup:** Copilot app. Copilot version when the chat started: 1.0.5. Model for all 4 calls: Model A. Work IQ plugin version at WIRE's check when each call started: 1.4.0.
+
+**What isn't known**
+- Why calls 1 and 2 failed, beyond their recorded error.
+- Whether calls 3 and 4 returned everything asked for. WIRE compares requests, not results.
+- WIRE has no HTTP status or Work IQ request ID to show for calls 1 and 2.`), text);
+
+    const structured = copied((await issue(["issueJson"])).sent);
+    assert.doesNotMatch(structured, /Inbox tidy|Find my unread|\/request\?record=|wire\.invalid/, "nor in the JSON");
+    const call = (number, started, ended, outcome, rest) => ({ call: number, tool: "workiq-fetch", operation: "/me/messages", service: "Mail", started, ended, outcome, ...rest });
+    assert.deepEqual(JSON.parse(/```json\n(.*?)\n```/s.exec(structured)[1]), {
+        title: "workiq-fetch /me/messages failed twice (WIRE's category: Timed out); call 3, with the same recorded request, completed",
+        date: "Dec 20, 2026", timeZone: "UTC",
+        calls: [
+            call(1, "6:00:00 PM", "6:00:02 PM", "failed", { wireCategory: "Timed out", errors: [{ owner: "call", text: "MCP error 1004: Work IQ took too long to respond" }] }),
+            call(2, "6:00:12 PM", "6:00:14 PM", "failed", { wireCategory: "Timed out", request: { relation: "same recorded details", as: 1 }, errors: [{ owner: "call", sameTextAs: 1 }] }),
+            call(3, "6:00:30 PM", "6:00:32 PM", "completed", { request: { relation: "same recorded details", as: 1 }, nextPage: "indicated" }),
+            call(4, "6:00:36 PM", "6:00:38 PM", "completed", { request: { relation: "next page", as: 3 }, nextPage: "no marker" }),
+        ],
+        ended: "Copilot sent its final reply.",
+        setup: { app: "Copilot app", copilotVersionAtChatStart: "1.0.5", model: "Model A", workIqPluginVersionAtCallStart: "1.4.0" },
+        notKnown: ["Why calls 1 and 2 failed, beyond their recorded error.",
+            "Whether calls 3 and 4 returned everything asked for. WIRE compares requests, not results.",
+            "WIRE has no HTTP status or Work IQ request ID to show for calls 1 and 2."],
+    });
+});
+
+const json = said => { assert.match(said, /```json\n/); return JSON.parse(/```json\n(.*?)\n```/s.exec(copied(said))[1]); };
+
+test("an issue never takes another request's completed call for its own, and says where and when it started", async t => {
+    const elsewhere = await routes(t, [[attempt("fetch", 0, slow), attempt("fetch", 60, slow)], [attempt("fetch", 180, null)]]);
+    const text = copied((await elsewhere.issue(["issue"])).sent), facts = json((await elsewhere.issue(["issueJson"])).sent);
+    assert.ok(text.includes("## workiq-fetch /me/messages/{id} failed twice (WIRE's category: Timed out)\n"), text);
+    assert.ok(text.includes("A later matching call completed in the same chat, outside this request. It started 6:03:00 PM."), text);
+    assert.equal(facts.laterOutsideRequest, "A later matching call completed in the same chat, outside this request. It started 6:03:00 PM.");
+    assert.equal(facts.calls.length, 2);
+    // One that started before the last failure isn't later, wherever it was.
+    const between = await routes(t, [[attempt("fetch", 0, slow), attempt("fetch", 200, slow)], [attempt("fetch", 180, null)]]);
+    assert.doesNotMatch(copied((await between.issue(["issue"])).sent), /later matching call|completed/i);
+    // In this request, a completed call to the same operation for something else keeps its start and isn't the same request.
+    const other = await routes(t, [[attempt("fetch", 0, slow), attempt("fetch", 30, null, { requestArgs: { entityUrls: ["/me/messages/OTHER"] } })]]);
+    const own = copied((await other.issue(["issue"])).sent);
+    assert.ok(own.includes("## workiq-fetch /me/messages/{id} failed (WIRE's category: Timed out)\n"), own);
+    assert.match(own, /\*\*Call 2\*\*, started 6:00:30 PM: workiq-fetch \/me\/messages\/\{id\} \(Mail\) completed\./);
+    assert.doesNotMatch(own, /same recorded request|outside this request/i);
+});
+test("with hundreds of calls, an issue keeps every failure, page marker, error owner and the ordinary call the person named, and counts the rest", async t => {
+    const messages = { requestArgs: { entityUrls: ["/me/messages?$top=25"] } }, page = status => ({ nextPage: { version: 1, status } });
+    const calls = [attempt("fetch", 0, slow, messages),
+        ...Array.from({ length: 60 }, (_, i) => attempt("fetch", 1 + i, null, { ...messages, ...page("present"), ...(i === 59 && { completedAt: "2026-12-20T18:01:02.000Z" }) })),
+        attempt("fetch", 70, null, { requestArgs: { entityUrls: ["/me/messages?$top=25&$skiptoken=INVENTED"] }, ...page("present") }),
+        ...Array.from({ length: 100 }, (_, i) => [attempt("retrieve", 100 + 2 * i, null), attempt("search_paths", 101 + 2 * i, null)]).flat(),
+        attempt("list_agents", 400, null),
+        attempt("fetch", 410, null, { requestArgs: { entityUrls: ["/me/events", "/me/people"] }, apiResults: [{ index: 0, statusCode: 200 }, { index: 1, statusCode: 404, errorCode: "itemNotFound",
+            errorDiagnostic: { version: 1, source: "result-error", status: "recorded", code: "itemNotFound", message: "The invented item is gone." } }] }),
+        attempt("do_action", 420, { code: "accessDenied", message: "Access denied for the invented mailbox." })];
+    const { issue } = await routes(t, [calls]), include = { calls: ["workiq-list_agents"] };
+    const [asText, asJson] = [await issue(["issue"], { include }), await issue(["issueJson"], { include })], text = copied(asText.sent), facts = json(asJson.sent);
+    for (const { sent } of [asText, asJson]) assert.ok(Buffer.byteLength(sent) <= 18000, String(Buffer.byteLength(sent)));
+    assert.equal(facts.title, "2 of 265 Work IQ calls failed; also 1 completed call returned an error");
+    for (const line of ["## 2 of 265 Work IQ calls failed; also 1 completed call returned an error",
+        '- **Call 1**, started 6:00:00 PM: workiq-fetch /me/messages (Mail) failed (WIRE\'s category: Timed out). The call\'s error: "MCP error 1004: Work IQ took too long to respond"',
+        "- **Call 2**, started 6:00:01 PM: workiq-fetch /me/messages (Mail) completed. Same recorded request details as call 1. Its result indicated another page.",
+        "- **Calls 3 to 60** (58 calls), started 6:00:02 to 6:00:59 PM: workiq-fetch /me/messages (Mail) completed. Same recorded request details as call 1. Each result indicated another page.",
+        "- **Call 61**, 6:01:00 to 6:01:02 PM: workiq-fetch /me/messages (Mail) completed. Same recorded request details as call 1. Its result indicated another page.",
+        "- **Call 62**, started 6:01:10 PM: workiq-fetch /me/messages (Mail) completed. Call 61's result indicated another page; this call requested one. Its result indicated another page.",
+        "- **Call 263**, started 6:06:40 PM: workiq-list_agents", 'Returned entry 2\'s error: HTTP 404, code itemNotFound, "The invented item is gone."',
+        '- **Call 265**, started 6:07:00 PM: workiq-do_action /me/sendMail (Mail) failed (WIRE\'s category: Access refused). The call\'s error: code accessDenied, "Access denied for the invented mailbox."'])
+        assert.ok(text.includes(line), `${line}\n\n${text}`);
+    // Every call is listed or counted, the same ones in both.
+    const total = facts.calls.reduce((sum, line) => sum + (line.count ?? 1), 0) + facts.notListed.reduce((sum, rest) => sum + rest.count, 0);
+    assert.equal(total, 265);
+    assert.deepEqual([...text.matchAll(/^- \*\*Calls? ([\d to]+)\*\*/gm)].map(match => match[1]), facts.calls.map(line => String(line.calls ?? line.call)));
+    assert.ok(text.includes("\n178 more calls completed and aren't listed: 89 workiq-retrieve and 89 workiq-search_paths.\n"), text);
+
+    // Ordinary completed calls only fill an issue up to 30 lines, the same ones in both.
+    assert.equal(facts.calls.length, 30);
+    assert.equal(facts.notListed.reduce((sum, rest) => sum + rest.count, 0), 178, "29 single calls and the 58 joined ones are listed");
+
+    // A call the person named stays in the next format, and never moves to another request, also when they picked the request as their latest.
+    const crowd = from => Array.from({ length: 60 }, (_, i) => attempt("fetch", from + i, null, { requestArgs: { entityUrls: [`/me/${"abcdefghijklmnopqrstuvwxyz"[i % 26]}${i}`] } }));
+    const pair = await routes(t, [[attempt("ask", 0, slow), ...crowd(1), attempt("list_agents", 70, null)], [attempt("ask", 100, slow), ...crowd(101), attempt("list_agents", 170, null)]]);
+    const listed = async more => json((await pair.issue(["issueJson"], more)).sent).calls.some(line => line.tool === "workiq-list_agents");
+    await pair.issue(["issue"], { interactionId: undefined, latest: true, include: { calls: ["list_agents"] } });
+    assert.deepEqual([await listed({ interactionId: "request-1" }), await listed({ interactionId: "request-0" })], [true, false]);
+
+    // When an earlier call was given one request and its answer names another, its named call belongs to neither for sure: no issue it could
+    // change, and nothing guessed. Without a name or a topic to place, or for a pick that only starts from another request, nothing is unsure.
+    const placed = async (args, answered, about = "request-0") => {
+        const { issue, chat } = await routes(t, [[attempt("ask", 0, slow), attempt("list_agents", 5, null)], [attempt("ask", 100, slow)], [attempt("ask", 200, slow)]]);
+        chat.add("tool.execution_start", { toolCallId: "invented-placed", toolName: "wire_get_interaction", arguments: { about: ["issue"], ...args } });
+        if (answered) chat.add("tool.execution_complete", { toolCallId: "invented-placed", success: true, result: { content: JSON.stringify({ interactionId: answered }) } });
+        return (await issue(["issue"], { interactionId: about })).sent;
+    };
+    const unsure = /No issue was prepared: WIRE can't read this whole chat/, named = { include: { calls: ["list_agents"] } };
+    for (const about of ["request-0", "request-1"]) for (const choice of [named, { about: ["issue", "paging"] }]) assert.match(await placed({ interactionId: "request-0", ...choice }, "request-1", about), unsure, about);
+    const none = copied(await placed({ interactionId: "request-0", leaveOut: ["times"] }, "request-1"));
+    assert.match(none, /workiq-ask/);
+    assert.doesNotMatch(none, /\d:\d\d/, "what's left out always counts");
+    for (const [args, answered, about] of [[{ interactionId: "request-0", ...named }, "request-1", "request-2"], [{ previousOf: "request-1", ...named }, "request-0", "request-0"], [{ latest: true, ...named }, "request-2", "request-0"], [{ interactionId: "request-0", ...named }, null, "request-0"], [{ record: "interaction-bookmark-gone", ...named }, "request-0", "request-0"]])
+        assert.match(copied(await placed(args, answered, about)), /workiq-ask/, JSON.stringify(args));
+
+    // A path is found by what the call asked for, also when it asked for it twice.
+    const twice = await routes(t, [[attempt("fetch", 0, null, { requestArgs: { entityUrls: ["/me/events?$top=5", "/me/events?$top=9", "/me/people"] } })]]);
+    assert.doesNotMatch((await twice.issue(["issue"], { include: { calls: ["/me/events"] } })).sent, /found no call/);
+
+    // A later call to the same operation that completed is never counted away, nor called the same request.
+    const busy = from => Array.from({ length: 100 }, (_, i) => [attempt("retrieve", from + 2 * i, null), attempt("search_paths", from + 1 + 2 * i, null)]).flat();
+    const worked = await routes(t, [[attempt("fetch", 0, slow), ...busy(10), attempt("fetch", 300, null, { requestArgs: { entityUrls: ["/me/messages/OTHER"] } }), ...busy(310)]]);
+    const found = copied((await worked.issue(["issue"])).sent);
+    assert.match(found, /\*\*Call 202\*\*, started 6:05:00 PM: workiq-fetch \/me\/messages\/\{id\} \(Mail\) completed\.\n/);
+    assert.ok(found.includes("## workiq-fetch /me/messages/{id} failed (WIRE's category: Timed out)\n"), found.slice(0, 700));
+
+    // Calls that must be there all stay, however many, and then no ordinary call is added.
+    const failing = Array.from({ length: 40 }, (_, i) => attempt("fetch", i, { code: "failure", message: `Invented failure number ${i}.` }));
+    const crowded = await routes(t, [[...failing, ...busy(100)]]), kept = json((await crowded.issue(["issueJson"])).sent);
+    assert.deepEqual(kept.calls.map(line => line.call), failing.map((_call, i) => i + 1));
+    assert.equal(kept.notListed.reduce((sum, rest) => sum + rest.count, 0), 200);
+
+    // No listed call refers to one that's only counted.
+    const events = (second, path, more) => attempt("fetch", second, null, { requestArgs: { entityUrls: [path] }, ...more });
+    const paged = await routes(t, [[attempt("ask", 0, slow), ...busy(10), events(300, "/me/events", page("absent")), events(305, "/me/events?$skiptoken=INVENTED"), ...busy(310)]]);
+    const lines = json((await paged.issue(["issueJson"])).sent).calls;
+    assert.equal(lines.length, 30);
+    assert.deepEqual(lines.filter(line => line.request && !lines.some(other => other.call === line.request.as)), []);
+    assert.ok(lines.some(line => line.call === 203 && line.request.as === 202));
+
+    // The last page of a run stays when its result indicated another page that no later call requested, whether or not WIRE knows when
+    // the earlier pages ended. The pages before it can be counted, and the counts say how many of them indicated another page.
+    for (const ended of [true, false]) {
+        const ends = second => ended && { completedAt: new Date(Date.UTC(2026, 11, 20, 18, 0, second + 1)).toISOString() };
+        const run = Array.from({ length: 60 }, (_, i) => events(2 * i + 2, i ? `/me/events?$skiptoken=INVENTED${i}` : "/me/events", { ...page("present"), ...ends(2 * i + 2) }));
+        const long = await routes(t, [[attempt("ask", 0, slow), ...run]]), told = json((await long.issue(["issueJson"])).sent), said = copied((await long.issue(["issue"])).sent);
+        assert.deepEqual(told.calls.map(line => line.call), [...Array.from({ length: 29 }, (_, i) => i + 1), 61], "the last page is listed");
+        assert.equal(told.calls.at(-1).nextPage, "indicated");
+        assert.deepEqual(told.notListed, [{ count: 31, outcome: "completed", tool: "workiq-fetch", operation: "/me/events", indicatedAnotherPage: 31 }]);
+        assert.equal(told.calls.at(-1).request.as, "an unlisted earlier call");
+        assert.ok(said.includes("\n31 more calls completed and aren't listed: 31 workiq-fetch /me/events (each result indicated another page).\n"), said);
+        const last = said.split("\n").find(line => line.startsWith("- **Call 61**"));
+        assert.match(last, ended ? /completed\. An unlisted earlier call's result indicated another page; this call requested one\. Its result indicated another page\.$/
+            : /WIRE can't tell whether this is the next page after an unlisted earlier call: its end time wasn't recorded\. Its result indicated another page\.$/);
+    }
+    // Counted calls that didn't just complete say so on their own.
+    const gone = { requestArgs: { entityUrls: ["/me/events"] }, apiResults: [{ index: 0, statusCode: 404, errorCode: "itemNotFound" }] };
+    const mixed = await routes(t, [[attempt("ask", 0, slow), ...Array.from({ length: 200 }, (_, i) => attempt("fetch", 10 + i, null, gone)), ...busy(300)]]);
+    assert.match(copied((await mixed.issue(["issue"])).sent), /\n\d+ more calls completed with an error and aren't listed: \d+ workiq-fetch \/me\/events\. 200 more calls completed and aren't listed: 100 workiq-retrieve and 100 workiq-search_paths\.\n/);
+    const unended = await routes(t, [[attempt("ask", 0, slow), ...Array.from({ length: 200 }, (_, i) => attempt("fetch", 10 + i, null, { requestArgs: { entityUrls: [`/me/events/INVENTED${i}`] }, completionEventId: null, durationMs: null, toolSucceeded: null, reportedOutcome: "unknown" }))]]);
+    assert.match(copied((await unended.issue(["issue"])).sent), /\n\d+ more calls have no recorded end and aren't listed: \d+ workiq-fetch \/me\/events\/\{id\}\.\n/);
+    const timed = await routes(t, [[attempt("ask", 0, slow), ...Array.from({ length: 200 }, (_, i) => attempt("fetch", 10 + i, null, { requestArgs: { entityUrls: [`/me/events/INVENTED${i}`] }, completionEventId: null, completedAt: "2026-12-20T18:10:00.000Z", toolSucceeded: null, reportedOutcome: "unknown" }))]]);
+    const totals = json((await timed.issue(["issueJson"])).sent);
+    assert.equal(totals.title, "workiq-ask failed (WIRE's category: Timed out); also 200 calls ended with no recorded outcome");
+    assert.deepEqual([...new Set([...totals.calls.slice(1), ...totals.notListed].map(line => line.outcome))], ["ended with no recorded outcome"]);
+    // Repeats of one request that each indicated another page keep only the last, also when their details weren't saved.
+    for (const saved of [{}, { requestArgs: {} }]) {
+        const polled = await routes(t, [[attempt("ask", 0, slow), ...Array.from({ length: 60 }, (_, i) => [events(10 + 2 * i, "/me/events", { ...page("present"), ...saved }), attempt("retrieve", 11 + 2 * i, null)]).flat()]]);
+        const polls = json((await polled.issue(["issueJson"])).sent);
+        assert.equal(polls.calls.length, 30);
+        assert.equal(polls.calls.at(-1).call, 120);
+        assert.deepEqual(polls.notListed.map(rest => [rest.tool, rest.count, rest.indicatedAnotherPage]).sort(), [["workiq-fetch", 31, 31], ["workiq-retrieve", 60, undefined]]);
+    }
+});
+
+test("two different successful statuses are both stated and never called an error, and other requests without a failure lead with what was recorded", async t => {
+    const asked = async calls => { const { issue } = await routes(t, [calls]); return { text: copied((await issue(["issue"])).sent), facts: json((await issue(["issueJson"])).sent) }; };
+    const result = change => ({ resultEvidence: { version: 1, source: "sdk-result", applicationError: false, statusCode: null, resultCount: 1, contentStatus: "body-excluded", ...change } });
+    const both = await asked([attempt("fetch", 0, null, { ...result({ statusConflict: { structured: 200, text: 202 } }), apiResults: [{ index: 0, statusCode: 200 }] })]);
+    assert.equal(both.facts.title, "workiq-fetch /me/messages/{id} completed; its recorded statuses disagree");
+    assert.deepEqual(both.facts.calls[0].statuses, { "its result's fields": 200, "its result's text": 202 });
+    assert.ok(both.text.includes("completed. Its recorded statuses disagree: its result's fields say HTTP 200; its result's text says HTTP 202."), both.text);
+    for (const said of [both.text.split("**What happened**")[1], JSON.stringify(both.facts)]) assert.doesNotMatch(said, /\berrors?\b|fail/i);
+
+    const page = status => ({ nextPage: { version: 1, status } }), at = (path, second, more) => attempt("fetch", second, null, { requestArgs: { entityUrls: [path] }, completedAt: new Date(Date.UTC(2026, 11, 20, 18, 0, second + 1)).toISOString(), ...more });
+    const pages = await asked([at("/me/messages", 0, page("present")), at("/me/messages?$skiptoken=A", 5, page("present")), at("/me/messages", 10, page("present"))]);
+    assert.equal(pages.facts.title, "1 of 3 workiq-fetch /me/messages calls had the same recorded request details as an earlier call; also 1 call asked for a next page");
+    // The same operation for something else isn't the same request, in the title or anywhere else.
+    const other = await asked([at("/me/messages?$top=25", 0), at("/me/messages?$top=50", 5)]);
+    assert.equal(other.facts.title, "The same operation was requested with different recorded details (workiq-fetch /me/messages)");
+    assert.ok(other.text.includes(`## ${other.facts.title}\n`), other.text);
+    assert.deepEqual(other.facts.calls[1].request, { relation: "same operation, different details", as: 1 });
+    // A stronger problem leads unless they asked about the relationship, and the title never names an operation that's left out.
+    const beside = await routes(t, [[attempt("ask", 0, slow), at("/me/messages?$top=25", 5), at("/me/messages?$top=50", 10)]]), headed = async (about, more) => json((await beside.issue(about, more)).sent).title;
+    assert.equal(await headed(["issueJson"]), "workiq-ask failed (WIRE's category: Timed out)");
+    assert.equal(await headed(["issueJson", "paging"]), "The same operation was requested with different recorded details (workiq-fetch /me/messages); also 1 call failed");
+    assert.equal(await headed(["issueJson"], { leaveOut: ["operation"] }), "The same operation was requested with different recorded details (workiq-fetch); also 1 call failed");
+    // Two calls that start at the same moment stay in the order Copilot recorded them, whatever their IDs.
+    const twins = await asked([at("/me/messages", 0, { toolCallId: "z-recorded-first", startEventId: "start-z" }), at("/me/messages", 0, { toolCallId: "a-recorded-second", startEventId: "start-a" })]);
+    assert.match(twins.text, /\*\*Call 1\*\*[^\n]* completed\.\n- \*\*Call 2\*\*[^\n]* completed\. Same recorded request details as call 1\.\n/);
+    assert.deepEqual(twins.facts.calls.map(line => line.request ?? null), [null, { relation: "same recorded details", as: 1 }]);
+    // Without their saved details, WIRE can't call two calls the same.
+    const bare = await asked([attempt("fetch", 0, null, { requestArgs: {} }), attempt("fetch", 5, null, { requestArgs: {} })]);
+    assert.ok(bare.text.includes("WIRE can't tell whether this repeats call 1: request details weren't saved for both."), bare.text);
+    assert.doesNotMatch(bare.text, /same recorded request/i);
+    const plain = await asked([attempt("fetch", 0, null, { requestArgs: { entityUrls: ["/me/events", "/me/people"] } })]);
+    assert.equal(plain.facts.title, "1 Work IQ call completed; WIRE recorded no error");
+    assert.ok(plain.text.includes("workiq-fetch /me/events; /me/people (Calendar and People) completed."), plain.text);
+    assert.ok(plain.facts.notKnown.includes("What looked wrong. A completed call doesn't show that the answer was right."));
+    // What the person asked about leads, with the failure still counted.
+    const { issue } = await routes(t, [[attempt("ask", 0, slow), at("/me/messages", 5, page("present")), at("/me/messages?$skiptoken=A", 10, page("absent"))]]);
+    assert.match(copied((await issue(["issue", "paging"])).sent), /^## 1 of 3 Work IQ calls asked for a next page; also 1 call failed$/m);
+
+    // A failed call's status is never called missing when WIRE kept one, wherever it was, and one below 400 isn't made an error.
+    const statusOf = async (change, more = {}) => { const { issue } = await routes(t, [[attempt("fetch", 0, slow, change)]]); return { text: copied((await issue(["issue"], more)).sent), facts: json((await issue(["issueJson"], more)).sent) }; };
+    for (const [change, says] of [[result({ statusConflict: { structured: 200, text: 202 } }), /Its recorded statuses disagree/], [result({ statusCode: 200 }), null], [{ apiResults: [{ index: 0, statusCode: 200 }] }, null]]) for (const more of [{}, { leaveOut: ["times"] }]) {
+        const { text, facts } = await statusOf(change, more);
+        for (const said of [text, facts.notKnown.join("\n")]) { assert.doesNotMatch(said, /no HTTP status/, JSON.stringify(change)); assert.match(said, /WIRE has no Work IQ request ID to show for call 1\./); }
+        assert.equal(facts.calls[0].errors.length, 1, "only the call's own error");
+        if (says) assert.match(text, says);
+    }
+    assert.match((await statusOf({})).text, /WIRE has no HTTP status or Work IQ request ID to show for call 1\./, "none was kept");
+    assert.doesNotMatch(JSON.stringify((await statusOf(result({ statusConflict: { structured: 200, text: 202 } }), { leaveOut: ["errorCodes"] })).facts), /\b20[02]\b|HTTP/, "nor said when it's left out");
+
+    // When the request ended early, that leads: after what went wrong with a call, before how calls relate, in one sentence that says who or what ended it.
+    const endedBy = async (calls, ending, about = [], more = {}) => {
+        const { issue } = await routes(t, [calls], snapshot => ({ ...snapshot, scenarios: snapshot.scenarios.map(scenario => ({ ...scenario, runFactsReading: { version: 1, calls: {}, run: { kept: true, ending } } })) }));
+        const { title } = json((await issue(["issueJson", ...about], more)).sent), text = copied((await issue(["issue", ...about], more)).sent);
+        assert.ok(text.includes(`## ${title}\n`), text);
+        return { title, text };
+    };
+    const person = { kind: "stopped", actor: "you", reason: "user_initiated", text: "Stopped: you stopped it in the chat" }, first = at("/me/messages?$top=25", 0, page("present"));
+    const again = at("/me/messages?$top=25", 5), changed = at("/me/messages?$top=50", 5), following = at("/me/messages?$top=25&$skiptoken=A", 5), disagree = at("/me/events", 5, result({ statusConflict: { structured: 200, text: 202 } }));
+    for (const [second, line] of [[again, "Same recorded request details as call 1"], [changed, "Same operation as call 1, with different recorded details"], [following, "Call 1's result indicated another page; this call requested one"], [disagree, "Its recorded statuses disagree"]]) {
+        const { title, text } = await endedBy([first, second], person);
+        assert.equal(title, "The person stopped the request after 2 Work IQ calls");
+        assert.ok(text.includes(line), "the call's own line still says it");
+    }
+    assert.equal((await endedBy([first, following], person, ["paging"])).title, "1 of 2 workiq-fetch /me/messages calls asked for a next page", "unless they asked about it");
+    assert.equal((await endedBy([attempt("ask", 0, slow), attempt("ask", 5, null)], person)).title, "workiq-ask failed (WIRE's category: Timed out); call 2, with the same recorded request, completed");
+    for (const [ending, sentence] of [
+        [{ kind: "error", actor: "model-service", errorCode: "query_failed", statusCode: 500, text: "Ended with a chat error: The model request failed (query_failed, HTTP 500)" }, "The request ended with an error"],
+        [{ kind: "limit", actor: "copilot", reason: "autopilot_credit_limit", text: "Stopped: autopilot reached its AI credit limit" }, "Autopilot's AI credit limit stopped the request"],
+        [{ kind: "stopped", actor: "remote-command", reason: "remote_command", text: "Stopped: a remote command stopped it" }, "A remote command stopped the request"],
+        [{ kind: "stopped", actor: "mcp-server", reason: "user_abort", text: "Stopped: an MCP server passed on a stop request" }, "A stop request passed on by an MCP server ended the request"],
+        [{ kind: "stopped", actor: null, reason: null, text: "Stopped: Copilot recorded a stop without a reason" }, "The request was stopped"],
+        [{ kind: "crash", actor: "copilot", text: "Copilot crashed without recording a reason" }, "Copilot crashed"],
+        [{ kind: "closed", actor: null, text: "Copilot shut the chat down normally before a final reply; it didn't record who closed it" }, "Copilot shut the chat down before a final reply"],
+    ]) assert.equal((await endedBy([first], ending, [], { leaveOut: ["errorCodes"] })).title, `${sentence} after 1 Work IQ call`);
+
+    // A request whose only call has no result still gives an issue, which says what WIRE recorded and what it didn't.
+    const ended = "What call 1 returned. WIRE has no outcome recorded for it.";
+    for (const [change, outcome, gap, when = "started 6:00:00 PM"] of [
+        [{ completionEventId: null, durationMs: null, toolSucceeded: null, reportedOutcome: "unknown" }, "has no recorded end", "Whether call 1 finished. WIRE has no recorded end for it."],
+        [{ toolSucceeded: null, reportedOutcome: "unknown" }, "ended with no recorded outcome", ended],
+        // An end time is an end, with or without the event that recorded it.
+        [{ completionEventId: null, completedAt: "2026-12-20T18:00:02.000Z", toolSucceeded: null, reportedOutcome: "unknown" }, "ended with no recorded outcome", ended, "6:00:00 to 6:00:02 PM"],
+        [{ reportedOutcome: "partial" }, "partly completed", "Which part of call 1 didn't complete."],
+    ]) {
+        const only = await routes(t, [[attempt("fetch", 0, null, change)]]), said = (await only.issue(["issue"])).sent, title = `workiq-fetch /me/messages/{id} ${outcome}`;
+        for (const line of [`## ${title}`, `- **Call 1**, ${when}: workiq-fetch /me/messages/{id} (Mail) ${outcome}.`, `- ${gap}`]) assert.ok(copied(said).includes(`${line}\n`), `${line}\n\n${said}`);
+        const same = json((await only.issue(["issueJson"])).sent);
+        assert.deepEqual([same.title, same.calls.map(line => line.outcome), same.notKnown], [title, [outcome], [gap]]);
+        const untimed = json((await only.issue(["issueJson"], { leaveOut: ["times"] })).sent);
+        assert.deepEqual([untimed.title, untimed.calls.map(line => line.outcome), untimed.calls[0].ended], [title, [outcome], undefined], "also without its times");
+    }
+    // Nothing finished: a call that ended isn't said to have had no result, nor one without an end to have ended.
+    const none = await asked([attempt("fetch", 0, null, { completionEventId: null, durationMs: null, toolSucceeded: null, reportedOutcome: "unknown" }), attempt("fetch", 5, null, { completionEventId: null, durationMs: null, toolSucceeded: null, reportedOutcome: "unknown" }),
+        attempt("ask", 10, null, { toolSucceeded: null, reportedOutcome: "unknown" })]);
+    assert.equal(none.facts.title, "2 of 3 Work IQ calls have no recorded end; also 1 call ended with no recorded outcome");
+    assert.ok(none.text.includes(`## ${none.facts.title}\n`), none.text);
+    assert.deepEqual(none.facts.notKnown, ["Whether calls 1 and 2 finished. WIRE has no recorded end for them.", "What call 3 returned. WIRE has no outcome recorded for it."]);
+});
+
+test("what the person leaves out is gone from the text and the JSON, counts and codes included, and stays out when a later request doesn't repeat it", async t => {
+    const transport = { code: "failure", message: "MCP request failed: Transport send error: Client error: HTTP 404 Not Found for the invented server" };
+    const { issue } = await routes(t, [[attempt("fetch", 0, slow), attempt("fetch", 5, slow), attempt("do_action", 10, { code: "accessDenied", message: "Access denied for the invented mailbox." }), attempt("ask", 15, transport), attempt("fetch", 20, null)]]);
+    const before = copied((await issue(["issue"])).sent);
+    assert.match(before, /took too long[^]*code accessDenied, "Access denied[^]*HTTP 404/);
+
+    const noTimes = copied((await issue(["issue"], { leaveOut: ["times"] })).sent);
+    assert.doesNotMatch(noTimes, /\d:\d\d|Dec 20|UTC|took too long|invented mailbox|invented server|1004|404|not recorded/i, "times, and every quote with what only its words say");
+    for (const kept of ["workiq-do_action /me/sendMail (Mail) failed", "code accessDenied", "WIRE's category: Timed out", "Call 5", "Same recorded request details as call 1", "text was withheld from this issue"]) assert.ok(noTimes.includes(kept), `${kept}\n${noTimes}`);
+
+    const word = json((await issue(["issueJson"], { leaveOut: ["/ME/Messages"] })).sent);
+    assert.doesNotMatch(JSON.stringify(word), /\/me\/messages|\d:\d\d|Dec 20|took too long/i);
+    assert.deepEqual(word.calls.map(({ tool, operation }) => [tool, operation ?? null]), [["workiq-fetch", null], ["workiq-fetch", null], ["workiq-do_action", "/me/sendMail"], ["workiq-ask", null], ["workiq-fetch", null]]);
+    assert.deepEqual(json((await issue(["issueJson"])).sent), word, "asked again without repeating what's left out");
+
+    const noCodes = (await issue(["issue"], { leaveOut: ["errorCodes"] })).sent;
+    assert.doesNotMatch(copied(noCodes), /accessDenied|category|HTTP/);
+    assert.match(noCodes, /Left out so far in this chat: times, error codes and HTTP statuses, quoted errors and some exact words\./);
+    const stuck = (await issue(["issue"], { leaveOut: ["workiq-ask"] })).sent;
+    assert.match(stuck, /No issue was prepared/);
+    assert.doesNotMatch(stuck, /workiq-ask|What happened/);
+    assert.match(stuck, /can't be taken out of it\. You can ask in a new chat\./);
+
+    // A status only the withheld words gave goes with them. One recorded on its own stays, whatever its error says.
+    const derived = { code: "failure", message: "MCP server 'workiq': MCP request failed: Transport send error: Client error: HTTP 404 Not Found" };
+    const entry = { index: 0, statusCode: 502, errorCode: "BadGateway", errorDiagnostic: { version: 1, source: "result-error", status: "recorded", code: "BadGateway", statusCode: 502, message: "Transport send error for the invented item." } };
+    const provenance = await routes(t, [[attempt("ask", 0, derived), attempt("fetch", 5, null, { apiResults: [entry] })]]);
+    assert.match(copied((await provenance.issue(["issue"])).sent), /HTTP 404[^]*HTTP 502, code BadGateway, "Transport send error/);
+    for (const about of ["issue", "issueJson"]) {
+        const said = copied((await provenance.issue([about], { leaveOut: ["times"] })).sent);
+        assert.doesNotMatch(said, /404|Transport send error/);
+        assert.match(said, /502/, "recorded on the returned entry itself");
+    }
+
+    // With everything left out, every outcome still gives an issue in both formats.
+    const open = { completionEventId: null, durationMs: null, toolSucceeded: null, reportedOutcome: "unknown" }, all = { leaveOut: ["times", "requestIds", "errorCodes", "operation", "setup", "errorText"] };
+    for (const [error, change, outcome] of [[slow, {}, "failed"], [null, {}, "completed"], [null, open, "has no recorded end"], [null, { toolSucceeded: null, reportedOutcome: "unknown" }, "ended with no recorded outcome"], [null, { reportedOutcome: "partial" }, "partly completed"]]) {
+        const bare = await routes(t, [[attempt("fetch", 0, error, change)]]);
+        assert.match(copied((await bare.issue(["issue"], all)).sent), new RegExp(`\\n- \\*\\*Call 1\\*\\*: workiq-fetch ${outcome}\\.[^]*\\*\\*What isn't known\\*\\*\\n- `));
+        assert.deepEqual(json((await bare.issue(["issueJson"])).sent).calls.map(({ tool, outcome }) => [tool, outcome]), [["workiq-fetch", outcome]]);
+    }
+
+    // What Copilot just left out counts even when the chat's record lost it: neither is taken over the other, so there's no issue.
+    const refusal = /No issue was prepared: WIRE can't read this whole chat, so it can't be sure what you left out\. You can ask in a new chat\. Say again there what to leave out\./;
+    const lost = ({ leaveOut: _lost, ...args }) => args;
+    for (const about of ["issue", "issueJson"]) {
+        const { issue } = await routes(t, [[attempt("fetch", 0, slow)]]), { sent } = await issue([about], { leaveOut: ["times"] }, lost);
+        assert.match(sent, refusal);
+        assert.doesNotMatch(sent, /\d:\d\d|Dec 20|took too long|Left out so far/);
+    }
+
+    // The same goes for a call they named. Order, repeats, spaces, a field's case and an empty list aren't a difference.
+    const copy = async (more, recorded, about = ["issueJson"]) => { const { issue } = await routes(t, [[attempt("fetch", 0, slow), attempt("list_agents", 5, null), attempt("fetch", 10, null)]]); return (await issue(about, more, recorded)).sent; };
+    assert.match(await copy({ include: { calls: ["list_agents"] } }, ({ include: _lost, ...args }) => args), refusal);
+    const near = json(await copy({ leaveOut: ["times", "Bakery"], include: { calls: ["call 3", "list_agents"] } }, args => ({ ...args, leaveOut: [" Bakery", "TIMES ", "times"], include: { calls: ["list_agents", "call 3", "call 3 "] } })));
+    assert.deepEqual(near.calls.map(line => line.call), [1, 2, 3]);
+    assert.equal(json(await copy({}, args => ({ ...args, leaveOut: [], include: { calls: [] } }))).date, "Dec 20, 2026");
+
+    // And for what they asked about, in the order that decides what leads. Another format or a topic the issue doesn't use is no difference.
+    const topics = held => args => ({ ...args, about: held });
+    for (const held of [["issueJson"], ["issueJson", "failure", "paging"]]) assert.match(await copy({}, topics(held), ["issueJson", "paging", "failure"]), refusal);
+    assert.match(json(await copy({}, topics(["issue", "ids", "paging", "failure", "paging"]), ["issueJson", "paging", "failure"])).title, /^1 of 3 Work IQ calls had the same recorded request details as an earlier call; also 1 call failed$/);
+
+    // What WIRE itself adds for a failure the person picked is no difference: a matching request still gets its issue.
+    const picked = await routes(t, [[attempt("fetch", 0, slow), attempt("list_agents", 5, null), attempt("fetch", 10, null)]]);
+    picked.guard.toolResult(JSON.stringify({ totals: { failed: 1 }, failures: [{ interactionId: "request-0", toolCallId: "fetch-0" }] }), "wire_find_failures");
+    const after = json((await picked.issue(["issueJson", "workIqPlugin", "paging"], { leaveOut: ["times"] })).sent);
+    assert.match(after.title, /^1 of 3 Work IQ calls had the same recorded request details/);
+    assert.equal(after.date, undefined);
+
+    // Choices WIRE can't read are never none, nor an error: in what it was given, in the record of it, or in an earlier call.
+    for (const more of [{ leaveOut: "times" }, { leaveOut: [5] }, { include: { calls: "list_agents" } }, { include: ["list_agents"] }]) assert.match(await copy(more), refusal, JSON.stringify(more));
+    assert.match(await copy({ leaveOut: "times" }, args => ({ ...args, leaveOut: ["times"] })), refusal, "only what it was given");
+    for (const held of [{ include: { calls: [5] } }, { about: "paging" }, { about: [null] }]) {
+        assert.match(await copy({}, args => ({ ...args, ...held })), refusal, JSON.stringify(held));
+        const { issue, chat } = await routes(t, [[attempt("fetch", 0, slow)]]);
+        chat.add("tool.execution_start", { toolCallId: "invented-earlier", toolName: "wire_get_interaction", arguments: { interactionId: "request-0", ...held } });
+        assert.match((await issue(["issue"])).sent, refusal, `earlier: ${JSON.stringify(held)}`);
+    }
+
+    // Copilot's own request for a call is in the record too. When it says something else than the call's start, neither is trusted.
+    const earlier = async (started, asked, startedToo = true) => {
+        const { issue, chat } = await routes(t, [[attempt("fetch", 0, slow)]]), call = { toolCallId: "invented-earlier" }, base = { interactionId: "request-0", about: ["issue"] };
+        chat.add("assistant.message", { content: "", toolRequests: [{ toolCallId: "invented-other", name: "another_tool", arguments: "anything" }, { ...call, name: "wire_get_interaction", ...(asked && { arguments: asked.raw ?? { ...base, ...asked } }) }] });
+        if (startedToo) chat.add("tool.execution_start", { ...call, toolName: "wire_get_interaction", arguments: { ...base, ...started } });
+        return (await issue(["issue"])).sent;
+    };
+    for (const [started, asked] of [[{}, { leaveOut: ["times"] }], [{ leaveOut: ["times"] }, {}], [{ leaveOut: ["times"] }, { raw: {} }], [{}, { include: { calls: ["call 1"] } }], [{}, { raw: "leave out the times" }]]) assert.match(await earlier(started, asked), refusal, JSON.stringify([started, asked]));
+    // The same said another way, only an ID, or a request that never started, is no disagreement.
+    for (const matching of [await earlier({ leaveOut: ["times"] }, { leaveOut: ["Times ", "times"] }), await earlier({ leaveOut: ["times"] })]) { assert.match(copied(matching), /failed/); assert.doesNotMatch(copied(matching), /\d:\d\d/); }
+    assert.match(copied(await earlier(null, { leaveOut: ["times"] }, false)), /6:00:00 PM/);
+    // A request that names WIRE's tool and a start of the same call that names another, or the other way round, contradict each other.
+    const callNamed = async (asked, started, more = { leaveOut: ["times"] }) => {
+        const { issue, chat } = await routes(t, [[attempt("fetch", 0, slow)]]), toolCallId = "invented-earlier", args = { interactionId: "request-0", about: ["issue"], ...more };
+        chat.add("assistant.message", { content: "", toolRequests: [{ toolCallId, ...asked }] });
+        if (started) chat.add("tool.execution_start", { toolCallId, toolName: started, arguments: args });
+        return (await issue(["issue"])).sent;
+    };
+    const wire = "wire_get_interaction", held = { arguments: { interactionId: "request-0", about: ["issue"], leaveOut: ["times"] } };
+    for (const [asked, started] of [[{ name: wire, ...held }, "another_tool"], [{ name: wire }, "another_tool"], [{ name: "another_tool", ...held }, wire], [{ name: "another_tool" }, wire]]) assert.match(await callNamed(asked, started), refusal, JSON.stringify([asked.name, started]));
+    for (const [asked, started] of [[{ name: ` ${wire} `, ...held }, wire], [{ name: wire, ...held }, `${wire} `], [held, wire], [{}, wire], [{ name: "another_tool", ...held }, "a_third_tool"], [{ name: wire, ...held }, null]]) assert.match(copied(await callNamed(asked, started)), /workiq-fetch \/me\/messages\/\{id\} (?:\(Mail\) )?failed/, JSON.stringify([asked.name, started]));
+
+    // It stays out of every issue in this chat, also one about another request, and also when the call that left it out failed.
+    const two = await routes(t, [[attempt("fetch", 0, slow)], [attempt("ask", 60, slow)]]), others = { interactionId: "request-1" };
+    await two.issue(["issue"], { leaveOut: ["times"] });
+    const theirs = await two.issue(["issue"], others);
+    assert.match(copied(theirs.sent), /workiq-ask/);
+    assert.doesNotMatch(copied(theirs.sent), /\d:\d\d|Dec 20|UTC|took too long/);
+    two.chat.add("tool.execution_start", { toolCallId: "invented-failed", toolName: "wire_get_interaction", arguments: { interactionId: "request-9", about: ["issue"], leaveOut: ["operation"] } });
+    two.chat.add("tool.execution_complete", { toolCallId: "invented-failed", success: false, error: { message: "invented" } });
+    assert.doesNotMatch(JSON.stringify(json((await two.issue(["issueJson"])).sent)), /\/me\/|Mail|\d:\d\d/);
+
+    // Beside the issue, never in it: what's out so far and how far to trust that list.
+    const [issuePart, forYou] = theirs.sent.split("**For you, not part of the issue**");
+    assert.ok(forYou.includes("- Left out so far in this chat: times and quoted errors. Undoing an instruction removes it. After a restart, check this list before sharing. To add omitted details, copy them from WIRE yourself.\n"), forYou);
+    assert.doesNotMatch(issuePart.slice(issuePart.indexOf("## ")), /Left out so far|restart/);
+
+    // Nothing brings any of it back: a leftover option to restore it does nothing and asks nothing.
+    const kept = await routes(t, [[attempt("fetch", 0, slow)]]);
+    await kept.issue(["issue"], { leaveOut: ["times"] });
+    const asked = await kept.issue(["issue"], { include: { restore: ["times", "errorText"] } });
+    assert.doesNotMatch(copied(asked.sent), /\d:\d\d|Dec 20|UTC|took too long|\?/);
+    assert.match(copied(asked.sent), /workiq-fetch \/me\/messages\/\{id\} \(Mail\) failed/);
+
+    // How the request ended comes from what Copilot recorded, by its reason: a credit limit that stopped autopilot isn't an error.
+    const ending = async run => { const { issue } = await routes(t, [[attempt("fetch", 0, null)]], snapshot => ({ ...snapshot, scenarios: snapshot.scenarios.map(scenario => ({ ...scenario, runFactsReading: { version: 1, calls: {}, run: { kept: true, ending: run } } })) }));
+        return { text: copied((await issue(["issue"])).sent), facts: json((await issue(["issueJson"])).sent) }; };
+    const credit = await ending({ kind: "limit", actor: "copilot", reason: "autopilot_credit_limit", text: "Stopped: autopilot reached its AI credit limit" });
+    assert.match(credit.text, /\*\*How it ended:\*\* The request was stopped\. Autopilot reached its AI credit limit\.\n/);
+    assert.equal(credit.facts.ended, "The request was stopped. Autopilot reached its AI credit limit.");
+
+    // Still running is said only as a possibility, and only when WIRE read the whole request; missing history says neither.
+    const running = await ending({ kind: "no-end-yet", actor: null, text: "No end recorded yet: still running, or closed without a record" });
+    assert.equal(running.facts.ended, "WIRE has no recorded end for this request. It may still have been running, or closed without a record.");
+    assert.ok(running.text.includes(`**How it ended:** ${running.facts.ended}\n`), running.text);
+    assert.equal((await ending({ kind: "not-kept", actor: null, text: "Not kept: part of this run's history wasn't read, so WIRE can't say how it ended" })).facts.ended, "WIRE can't tell how this request ended.");
+
+    // Copilot recorded the same kind for a chat error, which isn't a stop. The sentence that says so is WIRE's, with Copilot's words in it.
+    const limited = await ending({ kind: "limit", actor: "copilot", errorCode: "quota_exceeded", statusCode: 402, text: "Stopped by a Copilot limit: Usage quota (quota_exceeded, HTTP 402): Invented words" });
+    assert.match(limited.text, /The request ended with an error\. WIRE's record: "Stopped by a Copilot limit: Usage quota \(quota_exceeded, HTTP 402\): Invented words"\n/);
+    assert.doesNotMatch(limited.text + limited.facts.ended, /Copilot's record/);
+
+    // Copilot's own error text about the ending is a quoted error too.
+    const ended = snapshot => ({ ...snapshot, scenarios: snapshot.scenarios.map(scenario => ({ ...scenario, runFactsReading: { version: 1, calls: {}, run: { kept: true,
+        ending: { kind: "error", errorCode: "query_failed", statusCode: 500, text: "Ended with a chat error: The model request failed (query_failed, HTTP 500): Invented private words" } } } })) });
+    const stopped = await routes(t, [[attempt("fetch", 0, null)]], ended);
+    assert.match(copied((await stopped.issue(["issue"])).sent), /ended with an error\. WIRE's record: "[^"]*Invented private words"/);
+    assert.match(copied((await stopped.issue(["issue"], { leaveOut: ["times"] })).sent), /\*\*How it ended:\*\* The request ended with an error \(query_failed, HTTP 500\)\.\n/);
+
+    // A count of calls that aren't listed says no more about them than a listed call would.
+    const many = await routes(t, [[attempt("do_action", 0, slow), ...Array.from({ length: 120 }, (_, i) => [attempt("fetch", 10 + 2 * i, null), attempt("get_schema", 11 + 2 * i, null)]).flat()]]);
+    const counted = copied((await many.issue(["issue"], { leaveOut: ["operation"] })).sent);
+    assert.match(counted, /\n\d+ more calls completed and aren't listed: \d+ workiq-get_schema and \d+ workiq-fetch\.\n/);
+    assert.doesNotMatch(counted, /\/me\/|Mail/);
+});
+
+test("after a restart an issue still leaves out what the chat's own record says, and without a whole record there's no issue", async t => {
+    const calls = [[attempt("fetch", 0, slow)], [attempt("ask", 60, slow)]], times = /\d:\d\d/;
+    const start = async chat => { const { issue } = await routes(t, calls, undefined, undefined, undefined, undefined, undefined, { chat }); return issue; };
+    const chat = inventedChat();
+    await (await start(chat))(["issue"], { leaveOut: ["times"] });
+    // Another WIRE extension, with nothing in memory, reading the same chat.
+    const again = await start(chat), text = copied((await again(["issue"])).sent);
+    assert.match(text, /workiq-fetch \/me\/messages\/\{id\} failed/);
+    assert.doesNotMatch(text, times);
+
+    const refused = async (broken, why) => {
+        const said = (await (await start({ ...chat, ...broken }))(["issue"])).sent;
+        assert.match(said, /No issue was prepared/, why);
+        assert.match(said, /No issue was prepared: WIRE can't read this whole chat, so it can't be sure what you left out\. You can ask in a new chat\. Say again there what to leave out\./, why);
+        assert.doesNotMatch(said, /What happened|workiq-/, why);
+    };
+    const without = drop => async page => { const all = chat.events; try { chat.events = all.filter(drop); return await chatRead(chat.events, page); } finally { chat.events = all; } };
+    const chatRead = (events, { cursor = "0" }) => { const from = Number(cursor), page = events.slice(from, from + 3); return { events: page, cursor: String(from + page.length), hasMore: from + page.length < events.length, cursorStatus: "ok" }; };
+    await refused({ read: undefined }, "an app that can't give it");
+    await refused({ read: async () => { throw new Error("invented"); } }, "a read that fails");
+    await refused({ read: async page => ({ ...await chat.read(page), cursorStatus: "expired" }) }, "a page that expired");
+    await refused({ read: async () => ({ events: chat.events, cursor: "1", hasMore: true, cursorStatus: "ok" }) }, "pages that never end");
+    await refused({ read: async () => ({ events: [], cursor: "0", hasMore: false, cursorStatus: "ok" }) }, "an empty record");
+    await refused({ read: async page => { const { hasMore, ...read } = await chat.read(page); return hasMore ? { ...read, hasMore } : read; } }, "an end that isn't said");
+    // The app hands back a place it gave before, then goes on as if nothing happened.
+    let reads = 0;
+    await refused({ read: async page => ++reads > 3 ? chat.read(reads === 4 ? {} : page) : { events: [], cursor: ["a", "b", "a"][reads - 1], hasMore: true, cursorStatus: "ok" } }, "a cursor that goes back");
+    await refused({ read: without((_event, at) => at !== 0) }, "no start");
+    await refused({ read: without((_event, at) => at !== 2) }, "a piece missing from the middle");
+    await refused({ read: async page => { const read = await chat.read(page); return { ...read, events: read.events.map(event => event.data.toolName ? { ...event, data: { ...event.data, arguments: undefined } } : event) }; } }, "choices it can't read");
+
+    // After /compact, Copilot leaves out the starts of earlier calls until it restarts.
+    await refused({ read: without((event, at, all) => event.type !== "tool.execution_start" || at === all.length - 1) }, "after /compact");
+    // Part of a chat handed over from elsewhere happened there.
+    const moved = inventedChat();
+    moved.add("session.handoff", { sourceType: "remote" });
+    assert.match((await (await start(moved))(["issue"])).sent, /No issue was prepared: WIRE can't read this whole chat/);
+    // A whole record that says Copilot trimmed the chat, and ran a sub-agent, still gives an issue.
+    const trimmed = inventedChat();
+    trimmed.add("session.compaction_start");
+    trimmed.add("session.compaction_complete", { success: true });
+    trimmed.add("tool.execution_start", { toolCallId: "invented-sub-agent", toolName: "wire_get_interaction", arguments: { interactionId: "request-1", about: ["issue"], leaveOut: ["times"] } }, { agentId: "invented-agent" });
+    trimmed.add("tool.execution_complete", { toolCallId: "invented-sub-agent", success: true, result: { content: "{}" } }, { agentId: "invented-agent" });
+    const whole = copied((await (await start(trimmed))(["issue"])).sent);
+    assert.match(whole, /workiq-fetch \/me\/messages\/\{id\} failed/);
+    assert.doesNotMatch(whole, times);
+
+    // Spaces around its name don't hide one of WIRE's calls, and another tool's call needs nothing of WIRE's.
+    const spaced = inventedChat();
+    spaced.add("tool.execution_start", { toolCallId: "invented-other", toolName: "another_tool", arguments: { about: "anything", leaveOut: 5 } });
+    spaced.add("tool.execution_start", { toolCallId: "invented-spaced", toolName: " wire_get_interaction ", arguments: { interactionId: "request-0", about: ["issue"], leaveOut: ["times"] } });
+    const kept = copied((await (await start(spaced))(["issue"])).sent);
+    assert.match(kept, /workiq-fetch \/me\/messages\/\{id\} failed/);
+    assert.doesNotMatch(kept, times);
+
+    // The record has to hold WIRE's own call, as WIRE's: without it, something later than what was read could be missing too.
+    const current = event => event === chat.events.at(-1);
+    await refused({ read: without((event, at, all) => at !== all.length - 1) }, "WIRE's own call isn't there");
+    await refused({ read: async page => { const read = await chat.read(page); return { ...read, events: read.events.map(event => current(event) ? { ...event, data: { ...event.data, toolName: "another_tool" } } : event) }; } }, "its ID belongs to another tool");
+
+    // One event read as another, in a record that's otherwise whole.
+    const as = change => ({ read: async page => { const read = await chat.read(page); return { ...read, events: read.events.map(event => ({ ...event, ...change(event) })) }; } });
+    await refused(as(event => event.id === "event-2" && { data: { ...event.data, arguments: { ...event.data.arguments, leaveOut: "times" } } }), "a choice that isn't a list");
+    await refused(as(event => event.id === "event-2" && { data: { ...event.data, arguments: { ...event.data.arguments, leaveOut: [{ hidden: "times" }] } } }), "a choice that isn't words");
+    await refused(as(event => event.id === "event-2" && { data: { ...event.data, arguments: [] } }), "arguments that aren't an object");
+    // A start that doesn't say its tool could be one of WIRE's. Only starts have to say it.
+    for (const toolName of [undefined, 5, " "]) await refused(as(event => event.id === "event-2" && { data: { ...event.data, toolName } }), `a start named ${toolName}`);
+    await refused(as(event => event.id === "event-2" && { type: "assistant.message", data: {} }), "a finished call without its start");
+    await refused(as(event => event.id === "event-4" && { data: { ...event.data, toolCallId: "event-2" } }), "one call started twice");
+    await refused({ read: async page => { const read = await chat.read(page); return { ...read, events: read.events.map(event => event.id === "event-3" ? { ...event, id: "event-2" } : event.parentId === "event-3" ? { ...event, parentId: "event-2" } : event) }; } }, "two events with one ID");
+    const blank = value => value === "event-3" ? " " : value;
+    await refused(as(event => ({ id: blank(event.id), parentId: blank(event.parentId) })), "an event whose ID is blank");
+    const nameless = event => event.data.toolCallId === "event-2" && { data: { ...event.data, toolCallId: " " } };
+    await refused(as(nameless), "a call whose ID is blank");
+
+    // What an earlier relative pick left out stays out too, resolved or not, and whatever is latest now.
+    const relative = inventedChat(), next = await start(relative);
+    await next(["issue"], { interactionId: undefined, latest: true, leaveOut: ["times"] });
+    assert.doesNotMatch(copied((await next(["issue"])).sent), times);
+    const failed = inventedChat(), each = await start(failed);
+    failed.add("tool.execution_start", { toolCallId: "invented-latest", toolName: "wire_get_interaction", arguments: { latest: true, about: ["issue"], leaveOut: ["times"] } });
+    failed.add("tool.execution_complete", { toolCallId: "invented-latest", success: false, error: { message: "invented" } });
+    for (const interactionId of ["request-0", "request-1"]) assert.doesNotMatch(copied((await each(["issue"], { interactionId })).sent), times);
+});
+
+test("a failure picked from a list gives the same issue as its request, one for each request picked", async t => {
+    const { issue, list } = await routes(t, [[attempt("fetch", 0, slow), attempt("fetch", 20, null)], [attempt("do_action", 300, { code: "accessDenied", message: "Access denied for the invented mailbox." })]]);
+    const picked = [...new Set([...list.text.matchAll(/\/request\?record=([\w-]+)/g)].map(match => match[1]))].map(record => ({ interactionId: undefined, record }));
+    assert.equal(picked.length, 2);
+    const titles = ["workiq-fetch /me/messages/{id} failed (WIRE's category: Timed out); call 2, with the same recorded request, completed", "workiq-do_action /me/sendMail failed (WIRE's category: Access refused)"];
+    for (const [at, title] of titles.entries()) {
+        const own = copied((await issue(["issue"], { interactionId: `request-${at}` })).sent);
+        assert.ok(own.includes(`## ${title}\n`), own);
+        const same = [];
+        for (const pick of picked) same.push(copied((await issue(["issue"], pick)).sent) === own);
+        assert.deepEqual(same.filter(Boolean), [true], "one pick, and only one, is this request's issue");
+    }
+    // What's left out of the picked one is left out however the request is named next.
+    for (const pick of picked) await issue(["issue"], { ...pick, leaveOut: ["times"] });
+    assert.doesNotMatch(copied((await issue(["issue"])).sent), /\d:\d\d/);
+});
+
+test("a very long issue gives up quotes and joins identical failures before it gives up, and without an issue the person learns why and gets no other report", async t => {
+    const wide = letter => ({ code: "failure", message: `Invented ${letter.repeat(letter === "b" ? 7900 : 7000)}` });
+    const long = await routes(t, [["a", "b", "c"].map((letter, i) => attempt("fetch", i, wide(letter)))]);
+    const text = copied((await long.issue(["issue"])).sent), facts = json((await long.issue(["issueJson"])).sent);
+    assert.match(text, /\*\*Call 2\*\*[^\n]*its text was left out because it's too long/);
+    assert.match(text, /Invented (?:a{7000}|c{7000})/, "a quote that fits stays whole");
+    assert.doesNotMatch(text, /b{50}|not recorded|no message/);
+    assert.deepEqual(facts.calls.map(line => line.errors.map(error => Boolean(error.text))), [[text.includes("aaaa")], [false], [text.includes("cccc")]]);
+
+    const same = await routes(t, [[...Array.from({ length: 200 }, (_, i) => attempt("fetch", i, slow)), attempt("ask", 300, null)]]);
+    const joined = copied((await same.issue(["issue"], { include: { calls: ["call 100"] } })).sent);
+    for (const line of ["- **Call 1**, started 6:00:00 PM: workiq-fetch /me/messages/{id} (Mail) failed. The call's error: ", "- **Calls 2 to 99** (98 calls), started 6:00:01 to 6:01:38 PM: workiq-fetch /me/messages/{id} (Mail) failed. Same recorded request details and same error text as call 1.",
+        "- **Call 100**, started 6:01:39 PM:", "- **Calls 101 to 200** (100 calls), started 6:01:40 to 6:03:19 PM:"]) assert.ok(joined.includes(line), `${line}\n${joined.slice(0, 1500)}`);
+
+    const none = async (read, more, why, hides = /What happened|What you can do|Next step|workiq-(?:fetch|do_action)/) => {
+        const { sent } = await read.issue(["issue"], more);
+        assert.match(sent, /No issue was prepared: /);
+        assert.match(sent, why);
+        assert.doesNotMatch(sent, hides);
+    };
+    const different = await routes(t, [Array.from({ length: 200 }, (_, i) => attempt("fetch", i, { code: "failure", message: `Invented failure number ${i}.` }))]);
+    await none(different, {}, /too long for one issue/);
+    await none(different, { interactionId: "request-9" }, /WIRE couldn't read that request/);
+    await none(await routes(t, [[attempt("fetch", 0, slow)]], undefined, undefined, undefined, undefined, undefined, { hidden: true }), {}, /the request is hidden in WIRE/);
+    // A request without Work IQ calls has nothing to report, and isn't said to have completed any.
+    const elsewhere = await routes(t, [[attempt("fetch", 0, null, { tool: "invented-tool" })], [attempt("fetch", 60, slow)]]);
+    await none(elsewhere, {}, /WIRE has no Work IQ calls for this request/);
+    // A fault in WIRE isn't blamed on the request.
+    const broken = await routes(t, [[attempt("fetch", 0, slow)]], snapshot => ({ ...snapshot, scenarios: snapshot.scenarios.map(scenario => ({ ...scenario, toolCalls: scenario.toolCalls.map(call => ({ ...call, requestIds: { version: 1, call: 5 } })) })) }));
+    await none(broken, {}, /No issue was prepared: something went wrong in WIRE while preparing it\./);
+    // Nor does the private part repeat an exact word that was left out.
+    const quiet = await routes(t, [[attempt("fetch", 0, slow)]]);
+    assert.doesNotMatch((await quiet.issue(["issue"], { leaveOut: ["Bakery"], include: { calls: ["bakery list"] } })).sent.split("For you, not part")[1].split("Original request")[0], /bakery/i);
 });

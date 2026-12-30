@@ -83,6 +83,6 @@ Present with `wire-visualize`: percentage first, then the count in parentheses. 
 
 For follow-up diagnosis or advice, even when reusing an earlier result, keep the same call's operation, error, code, Work IQ request ID, link and action with Copilot's plain failure category and stage. Keep alternative explanations open. Use start times for sequence, not list positions. A later call to the same tool is not necessarily the same operation. A missing file or result size doesn't explain why nothing was saved; a duration doesn't reveal a timeout setting.
 
-**A report to act on:** when the user asks for a report of failures for filing bugs, tickets or evals, also load `wire-reports` and write it in its engineering-report format, ending with the `json` block.
+**An issue, or a report for filing bugs, tickets or evals:** also load `wire-reports` and follow it.
 
 **Hidden activity:** when a result carries `hidden`, its counts cover visible activity only. Say so, without saying how much or when, never describe a hidden interaction, and never suggest restoring it. `interaction_hidden` means the user hid that card: say only that it's hidden.

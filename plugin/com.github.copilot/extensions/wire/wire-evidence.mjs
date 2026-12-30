@@ -5,6 +5,8 @@ import { ADVICE, ALL_PAGES, allOutcomes, asBefore, callTiming, callTimings, cuto
 import { mkdir, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { noIssue } from "./wire-issue.mjs";
+import { issueChoices } from "./wire-issue-choices.mjs";
 import { TREND_MEASURES, safeView, views } from "./wire-views.mjs";
 import { scopedDeckRequest } from "./deck-consent.mjs";
 import { evalCharts, svgBars, CASE_SHAPE, checkEvalCases, evalAnalysis, evalSummary, fillEvidence, promptRuns, renderEvalCases, verbatimCases } from "./wire-evals.mjs";
@@ -151,6 +153,8 @@ const ABOUT_FLAGS = { effort: "effortAsked", ids: "idsAsked", workIqPlugin: "wor
     resultMetadata: "resultMetadataAsked", completion: "completionAsked", replyAvailability: "replyAvailabilityAsked", modelDetails: "modelDetailsAsked",
     usageDetails: "usageDetailsAsked", unkept: "unkeptAsked", copilotFailure: "copilotFailureAsked", pageMarker: "pageMarkerAsked" };
 export function calendarWeek(name, input, words, evidence) {
+    // An issue covers the whole request: no word of the question narrows the read.
+    if (name === "wire_get_interaction" && (input.issueAsked || input.issueJsonAsked)) return input;
     let read = readWords(name, input, words, evidence);
     if (name === "wire_get_interaction") {
         // A failure timing read can supply both clocks without assuming which one the question starts from.
@@ -1006,6 +1010,23 @@ export function endingOf(run) {
     const stop = /[.!?]$/.test(text ?? "") ? "" : ".";
     return ["error", "timeout", "limit"].includes(kind) ? `The request ended with an error. ${text}${stop}` : ["crash", "closed"].includes(kind) ? `${text}${stop}` : "WIRE can't tell how this request ended.";
 }
+// Who or what stopped a request, as its title says it.
+const STOPPED_BY = { you: "The person stopped the request", copilot: "Autopilot's AI credit limit stopped the request", "remote-command": "A remote command stopped the request",
+    "mcp-server": "A stop request passed on by an MCP server ended the request" };
+// The same for an issue: what WIRE says of the ending, apart from Copilot's own error text and codes, and the person never "you".
+function issueEnding(run) {
+    const ending = run?.kept ? run.ending ?? {} : {}, { kind, actor, text, errorCode, statusCode } = ending;
+    // Only a recorded stop has a reason, a credit limit's too; the same kind without one is a chat error.
+    const stopped = kind === "stopped" || "reason" in ending, failed = !stopped && ["error", "timeout", "limit"].includes(kind), crashed = kind === "crash";
+    const plain = failed ? "The request ended with an error." : crashed ? "Copilot crashed." : stopped && actor === "you" ? "The request was stopped. The person stopped it in the chat."
+        : kind === "no-end-yet" ? "WIRE has no recorded end for this request. It may still have been running, or closed without a record." : endingOf(run);
+    return {
+        plain, record: failed || crashed ? text : null, codes: [errorCode, statusCode && `HTTP ${statusCode}`].filter(Boolean),
+        // How it ended before a final reply, for the title.
+        early: failed ? "The request ended with an error" : crashed ? "Copilot crashed" : stopped ? STOPPED_BY[actor] ?? "The request was stopped"
+            : kind === "closed" ? "Copilot shut the chat down before a final reply" : null,
+    };
+}
 // How one request ran, from WIRE's run reading (the snapshot's `runFactsReading`), as ready lines: how it ended and who ended it
 // (only what Copilot recorded), each history trim with the Work IQ calls that came after it, and each model switch, with times.
 // A reading WIRE doesn't have is "not kept", never "none".
@@ -1718,7 +1739,7 @@ function chatsCounted(data) {
 }
 
 export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = localTimeContext, now = () => new Date(), readWaitMs = READ_WAIT_MS,
-    hiddenCards = () => ({ refs: new Set(), unknown: false }), evalDirectory = () => path.join(os.homedir(), "Documents", "WIRE eval cases") }) {
+    hiddenCards = () => ({ refs: new Set(), unknown: false }), evalDirectory = () => path.join(os.homedir(), "Documents", "WIRE eval cases"), readChat }) {
     // Everything read from outside goes through these four, `post` and `withNames`, so an answer laid out again reads nothing new.
     [findWire, timeContext, now, hiddenCards] = [findWire, timeContext, now, hiddenCards].map(kept);
     // Interactions the user hid in WIRE, by id (and their report aliases), using WIRE's own rule:
@@ -2170,6 +2191,29 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         try { return await withSession(session => session.call("/api/interaction/client-ids", { scenarioId }, "WIRE couldn't read this request's IDs.")); }
         catch (error) { return error?.status === 404 && /^Not found\./.test(error.message ?? "") ? null : { unread: true }; }
     }
+    async function workIqLog(session, origin, calls) {
+        const logOf = async details => (await session.call("/api/collection/status", details ? { details: true } : {}, "WIRE couldn't read collection status.")).sources?.[origin]?.workIq ?? null;
+        const log = await logOf(false);
+        return log?.spanCount > log?.spans?.length && calls.some(call => workIqAt(log, call.startedAt).state === "no-longer-kept") ? logOf(true) : log;
+    }
+    // What an issue about one request is written from: every call with its own saved record, and nothing that names the chat or prompt
+    // but the person's own line, which stays outside the issue.
+    async function issueAccount(snapshot, scenario, promptVisible, callId, input) {
+        const id = scenario.scenarioId, resolve = record => snapshot.data.scenarios.find(item => namesRecord(item, record))?.scenarioId;
+        const choices = await issueChoices({ read: kept(readChat), callId, input, id, resolve }), run = scenario.runFactsReading?.run;
+        if (!choices) return noIssue(id, "WIRE can't read this whole chat, so it can't be sure what you left out. You can ask in a new chat. Say again there what to leave out");
+        const rows = snapshot.data.analytics?.calls ?? [], saved = index([scenario]).calls, own = calls(snapshot, scenario, { modelDetailsAsked: true }, promptVisible), origin = chatOrigin(scenario);
+        if (!own.length) return noIssue(id, "WIRE has no Work IQ calls for this request");
+        const facts = visibleFacts(scenario.failureFacts, anyHidden())?.failures ?? [], log = origin && await withSession(session => workIqLog(session, origin, own)).catch(() => null);
+        const versionAt = at => { const { state, span } = workIqAt(log, at); return state === "recorded" ? span.plugins?.map(plugin => plugin.version ?? "no version recorded").join(", ") || "no Work IQ plugin in Copilot's settings" : null; };
+        const account = { timeZone: snapshot.context.timeZone, failures: facts, ending: issueEnding(run), app: SURFACES[origin] ?? "WIRE can't tell whether this was the app or the CLI",
+            copilotVersion: scenario.chatSetup ? scenario.chatSetup.copilotVersion ?? "not recorded" : "none to show",
+            calls: own.map(call => ({ ...call, source: saved.get(`${id}\n${call.toolCallId}`) ?? null, pluginVersion: versionAt(call.startedAt), place: scenario.toolCalls.findIndex(item => item.toolCallId === call.toolCallId),
+                paths: rows.find(row => row.scenarioId === id && row.toolCallId === call.toolCallId)?.targets?.map(target => target.path) ?? [],
+                kind: facts.find(entry => entry.toolCallIds?.includes(call.toolCallId))?.kind })),
+            request: promptVisible ? requestFor(snapshot, own[0] ?? { interactionId: id }) : null, link: evidenceUrl(snapshot.origin, scenario) };
+        return { interactionId: id, choices, account };
+    }
     async function workIqForRequest(scenario, input, own) {
         const { sdkAsked } = input;
         const selected = selectedFailureFor(input, scenario.scenarioId, own);
@@ -2197,9 +2241,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     hour: "numeric", minute: "2-digit", ...(calls.length > 1 && { second: "2-digit" }) });
                 const at = value => value && !Number.isNaN(Date.parse(value))
                     ? `${clock.format(new Date(value))} ${zone}` : null;
-                const logOf = async details => (await session.call("/api/collection/status", details ? { details: true } : {}, "WIRE couldn't read collection status.")).sources?.[origin]?.workIq ?? null;
-                let log = await logOf(false);
-                if (log?.spanCount > log?.spans?.length && calls.some(call => workIqAt(log, call.startedAt).state === "no-longer-kept")) log = await logOf(true);
+                const log = await workIqLog(session, origin, calls);
                 // The selected failure line already gives its precise start. Keep the date in the finding and closing.
                 const callDate = selectedFailureId ? `${calls[0].tool}, ${dayLabel(civilDay(new Date(calls[0].startedAt), timeZone), true)}` : undefined;
                 const { state, finding, line } = workIqForCalls(source, calls, log, at, callDate);
@@ -2557,7 +2599,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             });
         },
 
-        async getInteraction(input) {
+        async getInteraction(input, callId) {
             const { interactionId, record, latest, previousOf, inChat, workIqAsked, experimentAsked, effortAsked, tokensAsked } = input;
             const snapshot = await read();
             const all = snapshot.data.analytics?.calls ?? [];
@@ -2597,6 +2639,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const scenario = prior?.scenario ?? (latest && !interactionId && !record ? newest() : scenarioOf(snapshot, interactionId, record));
             refuseHidden(snapshot.data, scenario.scenarioId);
             const promptVisible = visibleMessages(snapshot.data, scenario)(scenario.userPrompt);
+            if (input.issueAsked || input.issueJsonAsked) return issueAccount(snapshot, scenario, promptVisible, callId, input);
             const id = scenario.scenarioId, cardCalls = calls(snapshot, scenario, input, promptVisible);
             // Project the same failed call into timings, identifiers and any additional requested call details.
             const selected = input.failureOffsetAsked && selectedFailureFor(input, id, cardCalls);

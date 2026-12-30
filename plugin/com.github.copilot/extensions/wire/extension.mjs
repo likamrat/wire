@@ -107,7 +107,7 @@ async function firstRunNote() {
     if (!present) await session.log(setupUnavailable ? `WIRE plugin is ready. ${setupUnavailable}` : firstRun(inApp(), { canAsk: canAsk() }));
 }
 const hiddenCards = createHiddenCards();
-const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenCards: () => hiddenCards.current() });
+const evidence = createWireEvidence({ findWire: wireForTools, fetchImpl, hiddenCards: () => hiddenCards.current(), readChat: page => session.rpc.eventLog.read(page) });
 const handoff = createAgentHandoff({ session: () => session, cardTime: async record => (await evidence.cards([record]))[0]?.recorded ?? null });
 const currentView = createCurrentView({ evidence, findWire, hiddenCards, receipt: createViewReceipts({ chat: () => session?.sessionId }) });
 const completion = createCompletionGuard();
@@ -184,7 +184,7 @@ const handlers = {
     wire_compare: input => evidence.compareScopes(input),
     wire_collection_status: input => evidence.collectionStatus(input),
     wire_find_failures: input => evidence.findFailures(input),
-    wire_get_interaction: input => evidence.getInteraction(input),
+    wire_get_interaction: (input, call) => evidence.getInteraction(input, call?.toolCallId),
     wire_compare_call: input => evidence.compareCall(input),
     wire_search: input => evidence.search(input),
     wire_report_drafts: () => evidence.reportDrafts(),
@@ -223,7 +223,7 @@ const NOTICE_WAIT_MS = 3000;
 function tool(definition) {
     return {
         ...definition,
-        handler: async input => {
+        handler: async (input, call) => {
             const supporting = completion.supporting(definition.name);
             const words = completion.words() || await questionFrom(session, completion);
             input = outcomesNotTrend(definition.name, successOverTime(definition.name, calendarWeek(definition.name, askedAbout(definition.name, input ?? {}), words, evidence), words), words);
@@ -231,7 +231,7 @@ function tool(definition) {
             input = completion.withFailureContext(definition.name, input);
             // Read after the answer is ready, waiting briefly for a check still running, so the first answer carries it.
             const note = NO_NOTICE.has(definition.name) || supporting ? null : () => versionNotice.settled(NOTICE_WAIT_MS);
-            const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}), { note });
+            const result = await toolResult(definition.name, supporting ? { ...input, supporting: true } : input, () => handlers[definition.name](input ?? {}, call), { note });
             if (result.resultType === "success" && result.guided?.updateNote) versionNotice.shown({ chat: session?.sessionId ?? "this chat", turn: completion.turn(), answers: completion.answers().length });
             completion.toolResult(result.guided ? JSON.stringify(result.guided) : result.textResultForLlm, definition.name);
             return result;

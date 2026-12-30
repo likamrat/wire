@@ -357,7 +357,7 @@
                                 "errors"
                             ]
                         },
-                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. one: why one failure happened. list: the period's failures. overview: the main reasons. report: a report or handoff for filing. requestId, code: that recorded value of a failure. time: the failed call's recorded start and end, not an exact failure instant. errors: the user said errors or problems (WIRE names the other reading)."
+                        "description": "What the user asked for, in these words, so WIRE answers that and no more; WIRE reads their wording only when this is left out. one: why one failure happened. list: the period's failures. overview: the main reasons. report: an engineering report or handoff. requestId, code: that recorded value of a failure. time: the failed call's recorded start and end, not an exact failure instant. errors: the user said errors or problems (WIRE names the other reading)."
                     }
                 }
             },
@@ -366,7 +366,7 @@
         {
             "name": "wire_get_interaction",
             "title": "Read a WIRE interaction",
-            "description": "First load the wire-interaction (one card) or wire-diagnostic (a failure) skill, without a message about it. Read one interaction by interactionId or record (the interaction-bookmark-… in /request?record=). For its tokens, include tokens in about: added input, grouped tool results, re-read context and Copilot output. Gives each Work IQ call's outcome, operation, HTTP status, error, agent and evidence link. runLines covers how the request ended and who ended it, history trims, model switches and skills loaded for this request or earlier in the chat. Request and session IDs are labelled: Copilot session ID, model request ID and Work IQ request ID, never a tool call ID as a request ID. Work IQ plugin versions and addresses come from checks for this source at each call's start, not proof of which server handled it. The request line includes a short prompt excerpt, author, model, chat and time; full text only through wire_get_prompt_text. Read-only.",
+            "description": "First load the wire-interaction (one card) or wire-diagnostic (a failure) skill, without a message about it. Read one interaction by interactionId or record (the interaction-bookmark-… in /request?record=). For its tokens, include tokens in about. Gives each Work IQ call's outcome, operation, HTTP status, error, agent and evidence link. runLines: how it ended and who ended it, history trims, model switches and skill loads. Request and session IDs are labelled: Copilot session ID, model request ID and Work IQ request ID, never a tool call ID as a request ID. Work IQ plugin versions and addresses come from checks at each call's start, not proof of which server handled it. Full prompt text only through wire_get_prompt_text, with permission. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,
@@ -383,7 +383,7 @@
                     },
                     "latest": {
                         "type": "boolean",
-                        "description": "true: read the newest visible interaction with Work IQ tool calls, for the user's last or most recent Work IQ request; leave interactionId and record out."
+                        "description": "true: the newest visible interaction with Work IQ tool calls, for the user's last Work IQ request; leave interactionId and record out."
                     },
                     "previousOf": {
                         "type": "string",
@@ -392,7 +392,31 @@
                     },
                     "inChat": {
                         "type": "boolean",
-                        "description": "With previousOf, true only when the user limits it to the same chat (\"in this chat\"): the one before it in that request's own chat."
+                        "description": "With previousOf, true only when the user limits it to the same chat (\"in this chat\")."
+                    },
+                    "leaveOut": {
+                        "type": "array",
+                        "maxItems": 50,
+                        "items": {
+                            "type": "string",
+                            "maxLength": 300
+                        },
+                        "description": "What every issue in this chat leaves out: times, requestIds, errorCodes, operation, setup, errorText, or exact words."
+                    },
+                    "include": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "properties": {
+                            "calls": {
+                                "type": "array",
+                                "maxItems": 50,
+                                "items": {
+                                    "type": "string",
+                                    "maxLength": 300
+                                }
+                            }
+                        },
+                        "description": "Calls to name, by number, tool or operation. Nothing left out comes back."
                     },
                     "about": {
                         "type": "array",
@@ -422,11 +446,13 @@
                                 "usageDetails",
                                 "unkept",
                                 "copilotFailure",
-                                "pageMarker"
+                                "pageMarker",
+                                "issue",
+                                "issueJson"
                             ]
                         },
-                        "maxItems": 24,
-                        "description": "This request's model and effort (effort), request or session IDs (ids), Work IQ plugin version or address (workIqPlugin), experiment signal (experiment), or added input, tool contributions and Copilot output (tokens). With previousOf, keep the same topics unless the user changes them. Also: how it ended (ending), how long its calls took (timing) or the whole request took (elapsed), each returned entry (entries), the model's reasoning or why it called Work IQ (reasoning), why it failed (failure), next page or the same data again (paging), skills, trims and sub-agents (run), Copilot's own chat errors (chatErrors). Given, it decides which of these the answer covers. Also: the returned text's size (textSize), when or how long the prompt was, its project or chat state (requestContext), the sources, services or paths a call targeted and what was kept (resultMetadata), when each call completed (completion), whether the reply was kept and when (replyAvailability), the model behind each call (modelDetails), per-call or cached tokens (usageDetails), settings or the clock WIRE doesn't keep (unkept), the failure Copilot itself recorded (copilotFailure), whether a result pointed to a next page (pageMarker)."
+                        "maxItems": 26,
+                        "description": "This request's model and effort (effort), request or session IDs (ids), Work IQ plugin version or address (workIqPlugin), experiment signal (experiment), or added input, tool contributions and Copilot output (tokens). With previousOf, keep the same topics unless the user changes them. Also: how it ended (ending), how long its calls took (timing) or the whole request took (elapsed), each returned entry (entries), the model's reasoning or why it called Work IQ (reasoning), why it failed (failure), next page or the same data again (paging), skills, trims and sub-agents (run), Copilot's own chat errors (chatErrors). Also: the returned text's size (textSize), when or how long the prompt was, its project or chat state (requestContext), the sources, services or paths a call targeted and what was kept (resultMetadata), when each call completed (completion), whether the reply was kept and when (replyAvailability), the model behind each call (modelDetails), per-call or cached tokens (usageDetails), settings or the clock WIRE doesn't keep (unkept), the failure Copilot itself recorded (copilotFailure), whether a result pointed to a next page (pageMarker). To prepare an issue for the Work IQ product team: issue, or issueJson as JSON, plus the topic that looked wrong."
                     }
                 }
             },

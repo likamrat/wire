@@ -586,6 +586,18 @@ the examples.
   and choose **Save report** yourself. With your approval, the agent can
   add selected interactions to a draft or save an HTML deck summarizing
   a period.
+- **How do I report one request to the Work IQ product team?** Ask for an
+  issue about it. WIRE prepares text or JSON without your prompt or the
+  chat's name, and you can ask it to leave more out. Quoted errors can
+  still hold names, so check it before you share it. WIRE files nothing.
+- **What happens to details I leave out of an issue?** They stay out of
+  every issue in that chat. To use one, copy it from WIRE yourself. WIRE
+  keeps no copy of your choices. It uses only what Copilot passed on and
+  what's still in the chat, so undoing an instruction removes it, and
+  WIRE can't always tell if the end of a chat was lost. Check the "Left
+  out so far" list before you share, especially after a restart. If WIRE
+  can't read the whole chat, for example after `/compact`, it prepares no
+  issue. Ask in a new chat, and say again what to leave out.
 - **What if I need to file a bug?** Ask for an engineering report in the
   chat. WIRE doesn't save it as a report. If you see `generatedAt`, it
   tells you when WIRE prepared the findings, not when the call failed.
@@ -700,7 +712,7 @@ WIRE shows three kinds of ID. Each identifies something different:
 | `wire-trends` | How activity, failures or timing changed by day, week or month |
 | `wire-compare` | Two periods, tools, services, sources or models side by side |
 | `wire-search` | Where a word or message appears in your saved activity |
-| `wire-reports` | A report draft in WIRE, or a report in the chat for filing bugs or evals |
+| `wire-reports` | A report draft in WIRE, an issue for the Work IQ product team, or a report in the chat for filing bugs or evals |
 | `wire-collection` | Collection status, source availability and gaps in recorded history |
 | `wire-visualize` | Charts for counts, rates and comparisons in chat |
 | `wire-evals` | Suggested Work IQ eval cases from recurring failures, saved to a file when you ask |
