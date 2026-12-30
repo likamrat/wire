@@ -273,6 +273,11 @@ On macOS the panel can't set up or start WIRE. Install and start it with the
 - **Say "this".** The agent reads what the WIRE panel in this chat shows: the row you have open,
   or the cards on the page as soon as the panel opens, even before you scroll.
   WIRE open in another chat or in a browser doesn't count.
+- **Ask by time.** You can say when a request happened instead of opening it:
+  "What did my 9:04 AM request on March 3 do?" It works whether or not a call
+  failed. "9 AM" covers the whole hour, and a time without a date means today.
+  If several requests match, the agent asks which one you mean. If none does,
+  it says so.
 
 To check one prompt, open its interaction in the WIRE panel and ask the
 WIRE agent: "How many tokens did this prompt add, how much came from tool
