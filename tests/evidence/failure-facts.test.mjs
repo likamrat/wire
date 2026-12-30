@@ -2598,9 +2598,16 @@ test("a request is found by its date and time, whatever its calls recorded, only
     // One call, a second long. The other keeps the message's saved time exactly as given.
     const one = (time, start, path) => asked(time, [call(path, start, utc(start).replace(/(\d\d)\.000Z$/, (_, second) => String(Number(second) + 1).padStart(2, "0")))]);
     const savedAs = (sourceTimestamp, start, path) => { const request = one(sourceTimestamp, start, path); request.record.userPrompt.sourceTimestamp = sourceTimestamp; return request; };
+    // Asked at 9:04:10.900 AM, 9:04:40 AM and 9:04:10 PM. At 12:04:10 PM, 12:04:10 AM and 12:04:40 PM. At 9:04:10 AM, and at 5:04:10 PM.
+    const atTen = () => [savedAs("2026-03-03T17:04:10.900Z", "17:04:15", "/me/messages"), one("17:04:40", "17:04:45", "/me/events"), one("2026-03-04T05:04:10", "2026-03-04T05:04:15", "/me/drives")];
+    const twelves = () => [one("20:04:10", "20:04:15", "/me/messages"), one("08:04:10", "08:04:15", "/me/events"), one("20:04:40", "20:05:30", "/me/drives")], attached = () => [one("17:04:10", "17:04:15", "/me/messages"), one("2026-03-04T01:04:10", "2026-03-04T01:04:15", "/me/events")];
     const EVENING = { asked: "9:04 PM", text: "Invented request at 2026-03-04T05:04:12", calls: [["/me/events", "9:04:20 PM", "2 s"]] };
     const NINE = { request: 1, asked: "9:00 AM", text: "Invented request at 17:00:20", calls: [["/me/calendarView", "9:01:02 AM", "3 s"]] };
     const missed = (minute, hour) => `WIRE found no visible request asked, or Work IQ call started, at ${minute} on Mar 3, 2026, Los Angeles time, in the times it could use. Should it check the whole hour, ${hour}?`;
+    const cantRead = at => `WIRE can't look up "${at}" as a time. What time was it? For example, 9:04 AM, or around 9 AM on March 3.`;
+    // What Copilot is told, whole. With seconds given, the example has them and says what to keep.
+    const rewrite = (first, like = '"2026-12-20 2:04 PM"') => `Don't reply or ask the person yet. ${first}Write \`at\` again like ${like}: the day as a date (today is 2026-12-20, Los Angeles time), without a year or a date when none was given, and ~ before the time for around. Change nothing else, then call wire_get_interaction once more. If that isn't read either, ask the person for the date and time.`;
+    const TO_THE_SECOND = '"2026-12-20 2:04:10 PM", but with the day and the time given, to the second';
     const rows = {
         "1. Asked at 9:00, while an older request's call ended at 9:00": { requests: [older(), nine()], at: "2026-03-03 9:00 AM", never: /\/me\/messages|8:4\d|8:50/, picked: NINE,
             opens: "This request was asked at 9:00:20 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:00 AM." },
@@ -2695,19 +2702,65 @@ test("a request is found by its date and time, whatever its calls recorded, only
         "16. This computer's zone by its summer name, in winter": { at: "2026-03-03 9:52 AM PDT", requests: late(), never: /17:52|\/me\/events/, opens: "WIRE looks up times in Los Angeles time only, not PDT. What time was it in Los Angeles time?" },
         "16. A word after the time that WIRE doesn't know": { at: "2026-03-03 9:52 AM sharp", requests: late(), never: /17:52|\/me\/events/, opens: "WIRE can't look up \"2026-03-03 9:52 AM sharp\" as a time. What time was it? For example, 9:04 AM, or around 9 AM on March 3." },
         // 16:07 is the afternoon only. One correction covers the day and the time.
-        "16. A 24-hour time": { at: "2026-03-03 16:07", requests: [one("2026-03-04T00:07:10", "2026-03-04T00:07:15", "/me/events")], never: /\/me\/events/, told: ["16:07 is 4:07 PM", "`at`", "once more", "Don't reply or ask the person yet"] },
-        "16. A day by name and a 24-hour time": { at: "yesterday at 16:07", requests: late(), never: /\/me\/events/, told: ["16:07 is 4:07 PM", "2026-12-20", "`at`", "once more", "Don't reply or ask the person yet"] },
+        "16. A 24-hour time": { at: "2026-03-03 16:07", requests: [one("2026-03-04T00:07:10", "2026-03-04T00:07:15", "/me/events")], never: /\/me\/events/, told: ["16:07 is 4:07 PM", "`at`", "once more", "Don't reply or ask the person yet"], says: rewrite("16:07 is 4:07 PM. ") },
+        "16. 14:04": { at: "2026-03-03 14:04", requests: late(), never: /\/me\/events/, says: rewrite("14:04 is 2:04 PM. ") },
+        "16. A day by name and a 24-hour time": { at: "yesterday at 16:07", requests: late(), never: /\/me\/events/, told: ["16:07 is 4:07 PM", "2026-12-20", "`at`", "once more", "Don't reply or ask the person yet"], says: rewrite("16:07 is 4:07 PM. ") },
         "16. A 24-hour time, once written with PM": { at: "2026-03-03 4:07 PM", requests: [one("2026-03-04T00:07:10", "2026-03-04T00:07:15", "/me/messages"), one("12:07:20", "12:07:25", "/me/events")], picked: { request: 0, asked: "4:07 PM", text: "Invented request at 2026-03-04T00:07:10", calls: [["/me/messages", "4:07:15 PM", "1 s"]] },
             opens: "This request was asked at 4:07:10 PM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 4:07 PM." },
         "16. A time zone the person named": { at: "2026-03-03 9:52 AM EST", requests: late(), never: /17:52|\/me\/events/, opens: "WIRE looks up times in Los Angeles time only, not EST. What time was it in Los Angeles time?" },
         "16. Words that aren't a time": { at: "this morning", requests: late(), never: /9:52|17:52|\/me\/events/, opens: "WIRE can't look up \"this morning\" as a time. What time was it? For example, 9:04 AM, or around 9 AM on March 3." },
         // Nothing for the person: Copilot writes the day they named as a date, and asks again once.
-        "16. Yesterday, by name": { at: "yesterday at 9 AM", requests: [one("2026-12-19T17:04:30", "2026-12-19T17:04:35", "/me/events")], never: /\/me\/events/, told: ["2026-12-20", "`at`", "once more", "Don't reply or ask the person yet"] },
+        "16. Yesterday, by name": { at: "yesterday at 9 AM", requests: [one("2026-12-19T17:04:30", "2026-12-19T17:04:35", "/me/events")], never: /\/me\/events/, told: ["2026-12-20", "`at`", "once more", "Don't reply or ask the person yet"], says: rewrite("") },
         "16. Yesterday, once written as a date": { at: "2026-12-19 9 AM", requests: [one("2026-12-19T17:04:30", "2026-12-19T17:04:35", "/me/events"), one("2026-12-20T17:04:10", "2026-12-20T17:04:15", "/me/messages")], picked: { request: 0, day: "Dec 19", asked: "9:04 AM", text: "Invented request at 2026-12-19T17:04:30", calls: [["/me/events", "9:04:35 AM", "1 s"]] },
             opens: "This request was asked at 9:04:30 AM on Dec 19, 2026, Los Angeles time. It's the only visible one WIRE found for 9:00 to 9:59 AM." },
-        "16. March 3, by name": { at: "March 3 at 9:52 AM", requests: late(), never: /17:52|\/me\/events/, told: ["2026-12-20", "`at`", "once more", "Don't reply or ask the person yet"] },
+        "16. March 3, by name": { at: "March 3 at 9:52 AM", requests: late(), never: /17:52|\/me\/events/, told: ["2026-12-20", "`at`", "once more", "Don't reply or ask the person yet"], says: rewrite("") },
         "16. A time and a reference together": { at: "2026-03-03 9:52 AM", beside: read => ({ record: read.snapshot.scenarios.find(item => item.scenarioId === "request-1").interactionBookmark }), requests: [...late(), newer()], never: /9:52|17:52|\/me\/events/, told: ["`at` alone"] },
         "16. A time and the latest together": { at: "2026-03-03 9:52 AM", beside: () => ({ latest: true }), requests: [...late(), newer()], never: /9:52|17:52|\/me\/events/, told: ["`at` alone"] },
+        // Clear times in other forms. Each has a request in the other half of the day, or just outside the time, that must not be taken for it.
+        "17a. 9:04 a.m.": { at: "2026-03-03 9:04 a.m.", like: "2026-03-03 9:04 AM", requests: [one("17:04:10", "17:04:15", "/me/messages"), evening(), nextDay()], picked: { request: 0, asked: "9:04 AM", text: "Invented request at 17:04:10", calls: [["/me/messages", "9:04:15 AM", "1 s"]] },
+            opens: "This request was asked at 9:04:10 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:04 AM." },
+        "17b. 9 P.M.": { at: "2026-03-03 9 P.M.", like: "2026-03-03 9 PM", requests: [evening(), one("17:20:00", "17:20:05", "/me/messages")], picked: { request: 0, ...EVENING },
+            opens: "This request was asked at 9:04:12 PM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:00 to 9:59 PM." },
+        // Noon is the hour from 12:00 PM, and its first minute only with ":00".
+        ...Object.fromEntries(["noon", "12 noon"].map(said => [`17c. ${said}, with a request at 12:20 PM and one at 12:20 AM`, { at: `2026-03-03 ${said}`, like: "2026-03-03 12 PM", requests: [one("20:20:00", "20:20:05", "/me/messages"), one("08:20:00", "08:20:05", "/me/events")],
+            picked: { request: 0, asked: "12:20 PM", text: "Invented request at 20:20:00", calls: [["/me/messages", "12:20:05 PM", "1 s"]] }, opens: "This request was asked at 12:20:00 PM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 12:00 to 12:59 PM." }])),
+        "17d. Around noon, with a request at 11:45 AM and one at 12:45 PM": { at: "2026-03-03 ~noon", like: "2026-03-03 ~12:00 PM", requests: [one("19:45:00", "19:45:05", "/me/messages"), one("20:45:00", "20:45:05", "/me/events")], picked: { request: 0, asked: "11:45 AM", text: "Invented request at 19:45:00", calls: [["/me/messages", "11:45:05 AM", "1 s"]] },
+            opens: "This request was asked at 11:45:00 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for around 12:00 PM (11:30 AM to 12:30 PM)." },
+        "17e. 12:00 noon, with a request in that minute and one at 12:20 PM": { at: "2026-03-03 12:00 noon", like: "2026-03-03 12:00 PM", requests: [one("20:00:20", "20:00:25", "/me/messages"), one("20:20:00", "20:20:05", "/me/events")], picked: { request: 0, asked: "12:00 PM", text: "Invented request at 20:00:20", calls: [["/me/messages", "12:00:25 PM", "1 s"]] },
+            opens: "This request was asked at 12:00:20 PM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 12:00 PM." },
+        // A second is that second, through its last fraction, and never its whole minute by itself.
+        "18a. 9:04:10 AM": { at: "2026-03-03 9:04:10 AM", requests: atTen(), picked: { request: 0, asked: "9:04 AM", text: "Invented request at 2026-03-03T17:04:10.900Z", calls: [["/me/messages", "9:04:15 AM", "1 s"]] },
+            opens: "This request was asked at 9:04:10 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:04:10 AM." },
+        "18b. 9:04:11 AM, a second later": { at: "2026-03-03 9:04:11 AM", requests: atTen(), never: /9:04:[14][05]|17:04|\/me\//, opens: "WIRE found no visible request asked, or Work IQ call started, at 9:04:11 AM on Mar 3, 2026, Los Angeles time, in the times it could use. Should it check the whole minute, 9:04 AM?" },
+        "18c. 9:04:10 without AM or PM, with a request at each": { at: "2026-03-03 9:04:10", opens: "WIRE found 2 visible requests for 9:04:10 AM or 9:04:10 PM on Mar 3, 2026, Los Angeles time. Which one do you mean?",
+            requests: [one("17:04:10", "17:04:15", "/me/messages"), one("2026-03-04T05:04:10", "2026-03-04T05:04:15", "/me/events"), one("17:04:40", "17:05:30", "/me/drives")],
+            choices: [["1. Asked at 9:04:10 PM · Calendar (workiq-fetch /me/events)", { request: 1, asked: "9:04 PM", text: "Invented request at 2026-03-04T05:04:10", calls: [["/me/events", "9:04:15 PM", "1 s"]] }],
+                ["2. Asked at 9:04:10 AM · Mail (workiq-fetch /me/messages)", { request: 0, asked: "9:04 AM", text: "Invented request at 17:04:10", calls: [["/me/messages", "9:04:15 AM", "1 s"]] }]] },
+        "18d. 2:00:10 AM on the day the clocks skip it": { at: "2026-03-08 2:00:10 AM", requests: [one("2026-03-08T09:59:10", "2026-03-08T09:59:15", "/me/messages"), one("2026-03-08T10:00:10", "2026-03-08T10:00:15", "/me/events")], never: /1:59|3:00|\/me\//,
+            opens: "There was no 2:00:10 AM on Mar 8, 2026, Los Angeles time: the clocks went forward past it. What time was it?" },
+        "18e. Around 9:04:10 AM, the same as around 9:04 AM": { at: "2026-03-03 ~9:04:10 AM", like: "2026-03-03 ~9:04 AM", requests: [one("17:34:30", "17:34:35", "/me/messages"), one("17:35:00", "17:35:05", "/me/events")], picked: { request: 0, asked: "9:34 AM", text: "Invented request at 17:34:30", calls: [["/me/messages", "9:34:35 AM", "1 s"]] },
+            opens: "This request was asked at 9:34:30 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for around 9:04 AM (8:34 to 9:34 AM)." },
+        // One silent correction. Written that way it finds the one request, not the one 12 hours away or later in that minute.
+        "19a. 14:04:10": { at: "2026-03-03 14:04:10", requests: [one("22:04:10", "22:04:15", "/me/messages"), one("10:04:10", "10:04:15", "/me/events"), one("22:04:40", "22:05:30", "/me/drives")], never: /\/me\//, says: rewrite("14:04:10 is 2:04:10 PM. ", TO_THE_SECOND),
+            corrected: { at: "2026-03-03 2:04:10 PM", picked: { request: 0, asked: "2:04 PM", text: "Invented request at 22:04:10", calls: [["/me/messages", "2:04:15 PM", "1 s"]] }, opens: "This request was asked at 2:04:10 PM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 2:04:10 PM." } },
+        "19b. A date joined by T": { at: "2026-03-03T09:04:10", requests: [one("17:04:10", "17:04:15", "/me/messages"), one("2026-03-04T05:04:10", "2026-03-04T05:04:15", "/me/events"), one("17:04:40", "17:05:30", "/me/drives")], never: /\/me\//, says: rewrite("09:04:10 is 9:04:10 AM. ", TO_THE_SECOND),
+            corrected: { at: "2026-03-03 9:04:10 AM", picked: { request: 0, asked: "9:04 AM", text: "Invented request at 17:04:10", calls: [["/me/messages", "9:04:15 AM", "1 s"]] }, opens: "This request was asked at 9:04:10 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:04:10 AM." } },
+        "19c. 00:15": { at: "2026-03-03 00:15", requests: [one("08:15:10", "08:15:15", "/me/messages"), one("20:15:10", "20:15:15", "/me/events")], never: /\/me\//, says: rewrite("00:15 is 12:15 AM. "),
+            corrected: { at: "2026-03-03 12:15 AM", picked: { request: 0, asked: "12:15 AM", text: "Invented request at 08:15:10", calls: [["/me/messages", "12:15:15 AM", "1 s"]] }, opens: "This request was asked at 12:15:10 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 12:15 AM." } },
+        "19d. A date joined by T, at 12:04:10": { at: "2026-03-03T12:04:10", requests: twelves(), never: /\/me\//, says: rewrite("12:04:10 is 12:04:10 PM. ", TO_THE_SECOND),
+            corrected: { at: "2026-03-03 12:04:10 PM", picked: { request: 0, asked: "12:04 PM", text: "Invented request at 20:04:10", calls: [["/me/messages", "12:04:15 PM", "1 s"]] }, opens: "This request was asked at 12:04:10 PM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 12:04:10 PM." } },
+        "19d. A date joined by T, at 00:04:10": { at: "2026-03-03T00:04:10", requests: twelves(), never: /\/me\//, says: rewrite("00:04:10 is 12:04:10 AM. ", TO_THE_SECOND),
+            corrected: { at: "2026-03-03 12:04:10 AM", picked: { request: 1, asked: "12:04 AM", text: "Invented request at 08:04:10", calls: [["/me/events", "12:04:15 AM", "1 s"]] }, opens: "This request was asked at 12:04:10 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 12:04:10 AM." } },
+        "19e. A time copied from WIRE": { at: "Mar 3, 2026, 9:04:10 AM", requests: [one("17:04:10", "17:04:15", "/me/messages"), one("2026-03-04T05:04:10", "2026-03-04T05:04:15", "/me/events"), one("17:04:40", "17:05:30", "/me/drives")], never: /\/me\//, says: rewrite("", TO_THE_SECOND),
+            corrected: { at: "2026-03-03 9:04:10 AM", picked: { request: 0, asked: "9:04 AM", text: "Invented request at 17:04:10", calls: [["/me/messages", "9:04:15 AM", "1 s"]] }, opens: "This request was asked at 9:04:10 AM on Mar 3, 2026, Los Angeles time. It's the only visible one WIRE found for 9:04:10 AM." } },
+        // Midnight is either end of a day, also of one named by a word, so the person is asked which. "12 AM" is still its start.
+        ...Object.fromEntries(["2026-03-03 midnight", "midnight yesterday"].map(at => [`20a. ${at}`, { at, requests: [one("08:10:00", "08:10:05", "/me/messages"), one("2026-03-04T08:10:00", "2026-03-04T08:10:05", "/me/events")], never: /12:10|\/me\//, opens: "Midnight could be the start or the end of the day. Which one was it?" }])),
+        // A zone or an offset attached to a time: never sent back to be rewritten, since without it another request would be found.
+        "20b. A time with Z attached": { at: "2026-03-03T17:04Z", requests: attached(), never: /\/me\//, opens: cantRead("2026-03-03T17:04Z") },
+        "Guard. A time with seconds and Z attached": { at: "2026-03-03T17:04:10.000Z", requests: attached(), never: /\/me\//, opens: cantRead("2026-03-03T17:04:10.000Z") },
+        "Guard. A time with an offset attached": { at: "2026-03-03T09:04:10-08:00", requests: attached(), never: /\/me\//, opens: cantRead("2026-03-03T09:04:10-08:00") },
+        "Guard. A time without seconds and an offset attached": { at: "2026-03-03T09:04-08:00", requests: attached(), never: /\/me\//, opens: cantRead("2026-03-03T09:04-08:00") },
+        "Guard. A second that doesn't exist": { at: "2026-03-03 9:04:60 AM", requests: [one("17:04:10", "17:04:15", "/me/messages"), one("17:05:00", "17:05:05", "/me/events")], never: /9:05|\/me\//, opens: cantRead("2026-03-03 9:04:60 AM") },
     };
     const wrong = [], returned = [], linkOf = (read, id) => `http://wire.invalid/request?record=${read.snapshot.scenarios.find(item => item.scenarioId === `request-${id}`).interactionBookmark}`;
     const same = (row, place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
@@ -2745,10 +2798,15 @@ test("a request is found by its date and time, whatever its calls recorded, only
     };
     const place = { timeZone: "America/Los_Angeles" }, open = (requests, more) => routes(t, requests, undefined, undefined, undefined, undefined, undefined, { ...place, ...more });
     same("The tool", "takes `at`", JSON.parse(await readFile(new URL("../../plugin/com.github.copilot/extensions/wire/extension.json", import.meta.url), "utf8")).tools.find(tool => tool.name === "wire_get_interaction").parameters.properties.at?.type, "string");
-    for (const [row, { requests, at, beside, picked, choices, told, opens, never }] of Object.entries(rows)) {
+    for (const [row, { requests, at, like, beside, picked, choices, told, says, corrected, opens, never }] of Object.entries(rows)) {
         const read = await open(requests);
         let sent;
-        if (picked) sent = await both(row, read, { at }, picked, opens);
+        if (picked) {
+            sent = await both(row, read, { at }, picked, opens);
+            // Another way to say a time WIRE already reads gives that time's whole answer.
+            if (like) for (const [index, about] of [undefined, ["reasoning"]].entries()) same(row, `answer ${index + 1}, whether it's the whole answer for "${like}"`,
+                sent[index] === (await read.ask("wire_get_interaction", { at: like, ...(about && { about }) }, words(index ? "Why did my request {at} call Work IQ?" : "What did my request {at} do?"), "getInteraction")).sent, true);
+        }
         else if (choices) {
             sent = [];
             const labels = choices.map(([label, { request }]) => [label, request]);
@@ -2766,10 +2824,13 @@ test("a request is found by its date and time, whatever its calls recorded, only
                 same(row, `${question}: the answer`, data.opening, opens);
                 same(row, `${question}: everything else it gives`, Object.keys(data).sort(), [...(opens ? ["opening"] : []), "reply", "responseType"]);
                 if (told) same(row, `${question}: what Copilot isn't told`, told.filter(part => !data.reply?.includes(part)), []);
+                if (says) same(row, `${question}: the whole correction`, data.reply, says);
                 same(row, `${question}: its kind`, data.responseType, "clarification");
                 same(row, `${question}: the last line`, text.split("\n").length, 1);
             }
             returned.push(`######## ${row}`, ...sent);
+            // The same input again, with the time written that way: it's read, and not sent back.
+            if (corrected) await both(`${row}, once corrected`, read, { ...input, at: corrected.at }, corrected.picked, corrected.opens);
         }
         // Nothing of another request, or of the one that isn't a match.
         const own = [picked, ...(choices ?? []).map(([, request]) => request)].map(request => `request-${request?.request}`);
