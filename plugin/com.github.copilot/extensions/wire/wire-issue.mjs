@@ -131,7 +131,7 @@ function askedFor({ source }) {
         const [, path, query] = /^(?:https?:\/\/[^/?]+)?(?:\/(?:v1\.0|beta)(?=\/))?([^?]*)\??(.*)$/is.exec(address);
         addresses.push(path);
         const details = [...new URLSearchParams(query), ...(Array.isArray(item.query) ? item.query.map(({ key, value }) => [key, String(value ?? "")]) : [])];
-        return JSON.stringify([name, path, details.filter(([key]) => !PAGE_DETAIL.test(key)).map(String).sort()]);
+        return JSON.stringify([name, path, details.filter(([key]) => !PAGE_DETAIL.test(key)).map(pair => JSON.stringify(pair)).sort()]);
     }).sort());
     return { asks, addresses };
 }
@@ -277,12 +277,13 @@ function failureTitle(failed, calls, later) {
 // An actual call of this request, after the last of its failures, for the same recorded request.
 function laterOf(calls) {
     const failed = calls.filter(call => isA("failure", call));
-    return failed.length && calls.find(call => call.outcome === "success" && !call.hurt && call.start > failed.at(-1).start && failed.every(other => other.root === call.root));
+    return failed.at(-1)?.start && calls.find(call => call.outcome === "success" && !call.hurt && call.start > failed.at(-1).start && failed.every(other => other.root === call.root));
 }
-// The first later call to the same tool and operation that completed, for each that failed: proof only that a call like it worked later.
+// The first later call to the same tool and operation that completed, for each that failed: proof only that a call like it worked later. Calls are
+// compared by what was recorded, and one with no recorded start, which is sorted last, has nothing after it.
 function laterLike(calls) {
-    const failed = Map.groupBy(calls.filter(call => isA("failure", call)), labelOf);
-    return [...failed].map(([label, own]) => calls.find(call => call.outcome === "success" && !call.hurt && labelOf(call) === label && call.start > own.at(-1).start));
+    const failed = Map.groupBy(calls.filter(call => isA("failure", call)), operationOf);
+    return [...failed].map(([asked, own]) => own.at(-1).start && calls.find(call => call.outcome === "success" && !call.hurt && operationOf(call) === asked && call.start > own.at(-1).start));
 }
 // For each operation that failed: a completed match in the same chat but another request, by WIRE's own reading, only when it started after every
 // failed call that may have asked for that operation. Calls are compared by what was recorded, before anything was left out.
@@ -456,6 +457,7 @@ const WHOSE = { call: "for the call", unclear: "recorded with the error, WIRE ca
 const idText = ({ owner, id }) => `Work IQ request ID ${WHOSE[owner] ?? `for ${owner}`}: ${id}`;
 function whenText({ started, ended, firstStarted, lastStarted }) {
     const from = firstStarted ?? started, to = lastStarted ?? ended, half = value => value.slice(-3);
+    if (!firstStarted !== !lastStarted) return `, the ${firstStarted ? "first" : "last"} started ${firstStarted ?? lastStarted}`;
     if (!from) return ended ? `, ended ${ended}` : "";
     const range = to ? `${half(from) === half(to) ? from.slice(0, -3) : from} to ${to}` : from;
     return `,${to && !firstStarted ? "" : " started"} ${range}`;

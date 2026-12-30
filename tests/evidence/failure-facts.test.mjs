@@ -2512,3 +2512,66 @@ test("an issue ties a call to an earlier one, or to a model, only when that call
     }
     assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
 });
+
+test("leaving something out never changes which calls an issue compares, or whose time a line gives", async t => {
+    const get = (second, path, error = null, more) => attempt("fetch", second, error, { requestArgs: { entityUrls: [path] }, ...more }), ERROR = "MCP error 1004: Work IQ took too long to respond", WITHHELD = "its text was withheld from this issue";
+    // One failure, thirty-one lookups of something else, then the failed operation again, which completed: a second apart, and three more than an issue lists.
+    const long = () => [get(0, "/me/events?$top=20", slow), ...Array.from({ length: 31 }, (_, i) => get(i + 1, `/me/messages/EXAMPLE${i + 1}`)), get(32, "/me/events?$top=30")];
+    const longLines = (error, mail, events, details) => [{ text: `- **Call 1**, started 6:00:00 PM: workiq-fetch${events.text} failed. The call's error: ${error.text ? `"${error.text}"` : error.note}`, json: { call: 1, tool: "workiq-fetch", ...events.json, started: "6:00:00 PM", outcome: "failed", wireCategory: "Timed out", errors: [{ owner: "call", ...error }] } },
+        ...Array.from({ length: 28 }, (_, i) => [i + 2, `6:00:${String(i + 1).padStart(2, "0")} PM`]).map(([number, started]) => ({ text: `- **Call ${number}**, started ${started}: workiq-fetch${mail.text} completed.`, json: { call: number, tool: "workiq-fetch", ...mail.json, started, outcome: "completed" } })),
+        { text: `- **Call 33**, started 6:00:32 PM: workiq-fetch${events.text} completed. Same operation as call 1, with different recorded details.`, json: { call: 33, tool: "workiq-fetch", ...events.json, started: "6:00:32 PM", outcome: "completed", request: { relation: "same operation, different details", as: 1 } } }];
+    const NOTHING = { text: "", json: {} }, UTC = { top: "Dec 20, 2026. Times are UTC. Calls are numbered in the order they started.", clock: { date: "Dec 20, 2026", timeZone: "UTC" } };
+    // Four identical lookups, of which the last two share a line.
+    const contacts = (...starts) => starts.map((startedAt, i) => get(i, "/me/contacts", null, { startedAt })), afternoon = () => contacts(...["00", "03", "06", "09"].map(second => `2026-12-20T14:00:${second}.000Z`));
+    const CONTACTS = { tool: "workiq-fetch", operation: "/me/contacts", service: "People" }, SAME = { outcome: "completed", request: { relation: "same recorded details", as: 1 } }, REPEATS = "3 of 4 workiq-fetch /me/contacts calls had the same recorded request details as an earlier call";
+    const lookup = (number, started) => ({ text: `- **Call ${number}**${started ? `, started ${started}` : ""}: workiq-fetch /me/contacts (People) completed.${number === 1 ? "" : " Same recorded request details as call 1."}`, json: { call: number, ...CONTACTS, ...(started && { started }), ...(number === 1 ? { outcome: "completed" } : SAME) } });
+    const joined = (when, times) => ({ text: `- **Calls 3 and 4** (2 calls)${when}: workiq-fetch /me/contacts (People) completed. Same recorded request details as call 1.`, json: { calls: "3 and 4", count: 2, ...CONTACTS, ...times, ...SAME } });
+    // A lookup whose result has the marker, then a page request.
+    const pages = (first, page) => [get(0, `/me/messages?${first}`, null, { completedAt: "2026-12-20T18:00:01.000Z", nextPage: { version: 1, status: "present" } }), get(5, `/me/messages?${page}&$skiptoken=X`, null, { completedAt: "2026-12-20T18:00:06.000Z", nextPage: { version: 1, status: "absent" } })];
+    const pageLines = (words, request) => [{ text: "- **Call 1**, 6:00:00 to 6:00:01 PM: workiq-fetch /me/messages (Mail) completed. Its result indicated another page.", json: { call: 1, tool: "workiq-fetch", operation: "/me/messages", service: "Mail", started: "6:00:00 PM", ended: "6:00:01 PM", outcome: "completed", nextPage: "indicated" } },
+        { text: `- **Call 2**, 6:00:05 to 6:00:06 PM: workiq-fetch /me/messages (Mail) completed. ${words} Its result had no next-page marker.`, json: { call: 2, tool: "workiq-fetch", operation: "/me/messages", service: "Mail", started: "6:00:05 PM", ended: "6:00:06 PM", outcome: "completed", request, nextPage: "no marker" } }];
+    const UNPLACED = { title: "1 of 2 workiq-fetch /me/messages calls may repeat or continue an earlier call", ...UTC, lines: pageLines("Requested another page. WIRE can't tell which call it follows.", { relation: "another page, can't tell after which call" }) };
+    const rows = {
+        "The failed operation completed again as call 33, with operations left out": { calls: long(), leaveOut: ["operation"], never: /\/me\b|EXAMPLE|\b(?:Mail|Calendar)\b/, title: "workiq-fetch failed (WIRE's category: Timed out)", ...UTC,
+            lines: longLines({ note: WITHHELD }, NOTHING, NOTHING), counted: "3 more calls completed and aren't listed: 3 workiq-fetch.", notListed: [{ count: 3, outcome: "completed", tool: "workiq-fetch" }] },
+        "A failure with no recorded start has no later call, so the calls before it still share a line": { calls: [get(0, "/me/messages", null, { toolSucceeded: null, reportedOutcome: "unknown" }), get(5, "/me/messages"), get(10, "/me/messages"), get(15, "/me/messages"), get(20, "/me/messages", slow, { startedAt: null })],
+            title: "workiq-fetch /me/messages failed (WIRE's category: Timed out); also 1 call ended with no recorded outcome", top: "Dec 20, 2026. Times are UTC. Calls are numbered in the order they started; those with no recorded start come last.", clock: UTC.clock,
+            lines: [{ text: "- **Call 1**, started 6:00:00 PM: workiq-fetch /me/messages (Mail) ended with no recorded outcome.", json: { call: 1, tool: "workiq-fetch", operation: "/me/messages", service: "Mail", started: "6:00:00 PM", outcome: "ended with no recorded outcome" } },
+                { text: "- **Calls 2 to 4** (3 calls), started 6:00:05 to 6:00:15 PM: workiq-fetch /me/messages (Mail) completed. Same recorded request details as call 1.", json: { calls: "2 to 4", count: 3, tool: "workiq-fetch", operation: "/me/messages", service: "Mail", firstStarted: "6:00:05 PM", lastStarted: "6:00:15 PM", ...SAME } },
+                { text: `- **Call 5**: workiq-fetch /me/messages (Mail) failed. The call's error: "${ERROR}"`, json: { call: 5, tool: "workiq-fetch", operation: "/me/messages", service: "Mail", outcome: "failed", wireCategory: "Timed out", errors: [{ owner: "call", text: ERROR }] } }] },
+        "Two joined calls, with the last one's time left out": { calls: afternoon(), leaveOut: ["2:00:09 PM"], never: /2:00:09/, title: REPEATS, ...UTC, lines: [lookup(1, "2:00:00 PM"), lookup(2, "2:00:03 PM"), joined(", the first started 2:00:06 PM", { firstStarted: "2:00:06 PM" })] },
+        "Two joined calls, with the first one's time left out": { calls: afternoon(), leaveOut: ["2:00:06 PM"], never: /2:00:06/, title: REPEATS, ...UTC, lines: [lookup(1, "2:00:00 PM"), lookup(2, "2:00:03 PM"), joined(", the last started 2:00:09 PM", { lastStarted: "2:00:09 PM" })] },
+        "Two joined calls on both sides of a clock change, with the last one's local time left out": { calls: [...contacts("2026-03-08T09:59:50.000Z", "2026-03-08T09:59:53.000Z", "2026-03-08T09:59:56.000Z", "2026-03-08T10:00:06.000Z"), get(9, "/me/events", null, { startedAt: "2026-03-08T10:00:20.000Z" })],
+            timeZone: "America/Los_Angeles", leaveOut: ["3:00:06 AM"], never: /(?:3|10):00:06/, title: "3 of 5 Work IQ calls had the same recorded request details as an earlier call", top: "Mar 8, 2026. Times are UTC. Calls are numbered in the order they started.", clock: { date: "Mar 8, 2026", timeZone: "UTC" },
+            lines: [lookup(1, "9:59:50 AM"), lookup(2, "9:59:53 AM"), joined(", the first started 9:59:56 AM", { firstStarted: "9:59:56 AM" }),
+                { text: "- **Call 5**, started 10:00:20 AM: workiq-fetch /me/events (Calendar) completed.", json: { call: 5, tool: "workiq-fetch", operation: "/me/events", service: "Calendar", started: "10:00:20 AM", outcome: "completed" } }] },
+        "A lookup with a set to b,c, then a page of one with a,b set to c": { calls: pages("a=b%2Cc", "a%2Cb=c"), ...UNPLACED },
+        "As before: a detail given twice isn't the same as once": { calls: pages("a=b&a=b", "a=b"), ...UNPLACED },
+        "As before: an ordinary next page": { calls: pages("$top=5", "$top=5"), title: "1 of 2 workiq-fetch /me/messages calls asked for a next page", ...UTC, lines: pageLines("Call 1's result indicated another page; this call requested one.", { relation: "next page", as: 1 }) },
+        "As before: the long request with nothing left out": { calls: long(), title: "workiq-fetch /me/events failed (WIRE's category: Timed out)", ...UTC,
+            lines: longLines({ text: ERROR }, { text: " /me/messages/{id} (Mail)", json: { operation: "/me/messages/{id}", service: "Mail" } }, { text: " /me/events (Calendar)", json: { operation: "/me/events", service: "Calendar" } }),
+            counted: "3 more calls completed and aren't listed: 3 workiq-fetch /me/messages/{id}.", notListed: [{ count: 3, outcome: "completed", tool: "workiq-fetch", operation: "/me/messages/{id}" }] },
+        "As before: two joined calls with both times": { calls: afternoon(), title: REPEATS, ...UTC, lines: [lookup(1, "2:00:00 PM"), lookup(2, "2:00:03 PM"), joined(", started 2:00:06 to 2:00:09 PM", { firstStarted: "2:00:06 PM", lastStarted: "2:00:09 PM" })] },
+        "As before: no time printed, so no date or time zone": { calls: afternoon(), leaveOut: ["PM"], never: /\d:\d\d|2026|UTC/, title: REPEATS, top: "Calls are numbered in the order they started.", clock: {}, lines: [lookup(1), lookup(2), joined("", {})] },
+    };
+    const wrong = [], returned = [];
+    for (const [row, { calls, timeZone = "UTC", leaveOut = [], never, title, top, clock, lines, counted, notListed }] of Object.entries(rows)) {
+        const { issue } = await routes(t, [calls], undefined, undefined, undefined, undefined, undefined, { timeZone }), text = (await issue(["issue"], { leaveOut })).sent, structured = (await issue(["issueJson"], { leaveOut })).sent, said = titlesIn(text, structured), listed = listedIn(text), given = json(structured);
+        const same = (place, found, expected) => { const [says, right] = [found, expected].map(value => typeof value === "string" ? value : JSON.stringify(value) ?? "nothing"); if (says !== right) wrong.push(`${row}, ${place}\n    says: ${says}\n    should say: ${right}`); };
+        titledAs(title).forEach((expected, at) => same(PLACES[at], said[at], expected));
+        same("text date and zone", /^## .*\n\n(.*)$/m.exec(copied(text))?.[1], top);
+        same("JSON date and zone", { date: given.date, timeZone: given.timeZone }, clock);
+        // Each call's own line, whichever place it has in the list.
+        const numbers = [...new Set([...lines.map(line => line.json), ...given.calls].map(line => String(line.calls ?? line.call)))], textOf = number => listed.find(line => line.startsWith(`- **Call ${number}**`) || line.startsWith(`- **Calls ${number}**`));
+        for (const number of numbers) { const expected = lines.find(line => String(line.json.calls ?? line.json.call) === number); same(`text line of ${number}`, textOf(number), expected?.text); same(`JSON line of ${number}`, given.calls.find(line => String(line.calls ?? line.call) === number), expected?.json); }
+        // In order, each once, in both copies.
+        const order = lines.map(line => line.json.calls ?? line.json.call).join(", ");
+        same("text call order", listed.map(line => /^- \*\*Calls? (.+?)\*\*/.exec(line)?.[1]).join(", "), order);
+        same("JSON call order", given.calls.map(line => line.calls ?? line.call).join(", "), order);
+        same("text, not listed", /^\d+ more calls? .*$/m.exec(copied(text))?.[0], counted);
+        same("JSON, not listed", given.notListed, notListed);
+        for (const [format, sent] of Object.entries({ text, JSON: structured })) same(`${format} copy, what was left out`, never?.exec(copied(sent).slice(copied(sent).indexOf("\n\n")))?.[0], undefined);
+        returned.push(`######## ${row}`, copied(text), `[last line] ${said[2]}`, copied(structured), `[last line] ${said[3]}`);
+    }
+    assert.ok(!wrong.length, `\n${wrong.length} wrong:\n${wrong.join("\n")}\n\nWhat the tool returned:\n${returned.join("\n")}\n`);
+});
