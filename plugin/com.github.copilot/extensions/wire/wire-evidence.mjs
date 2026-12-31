@@ -1475,6 +1475,22 @@ function groupChange(a, b) {
         largestDecline: pick(-1), largestRise: pick(1) };
 }
 
+// Only WIRE assigns calls to start and tool groups. A tool with no visible members must not be named or counted.
+function visibleMessageMatches(matches, visible) {
+    if (matches === undefined) return { unavailable: "WIRE didn’t provide message matches by call start." };
+    if (matches === null) return { unavailable: "WIRE has no message from this call to compare." };
+    const count = ids => ids && ids.filter(id => visible.has(id)).length;
+    return Object.fromEntries(Object.entries(matches).map(([kind, { earlierCallsByOtherTool, earlierToolUnknown, ...byStart }]) => {
+        const starts = Object.fromEntries(Object.entries(byStart).map(([key, ids]) => [key, count(ids)]));
+        const calls = Object.values(starts).reduce((total, n) => total + (n ?? 0), 0);
+        const other = earlierCallsByOtherTool && Object.fromEntries(Object.entries(earlierCallsByOtherTool)
+            .map(([tool, ids]) => [tool, count(ids)]).filter(([, n]) => n));
+        const unknown = count(earlierToolUnknown);
+        return [kind, { calls, ...starts, distinctEarlierOtherTools: other && Object.keys(other).length,
+            earlierCallsByOtherTool: other, ...(unknown && { earlierToolUnknown: unknown }) }];
+    }));
+}
+
 // WIRE supplies the groups for this target. Only visible members can contribute a count or an example.
 function visibleFailureComparison(data, calls, target, hidden) {
     if (target.outcome !== "failure") return null;
@@ -1485,6 +1501,7 @@ function visibleFailureComparison(data, calls, target, hidden) {
     calls.forEach((call, i) => {
         if (call !== target && call.outcome === "failure" && !hidden.has(call.interactionId)) visible.set(rows[i].id, call);
     });
+    const messageMatches = visibleMessageMatches(data.failureComparison.messageMatches, visible);
     const otherFailedCalls = visible.size, byField = {}, shown = [];
     for (const { evidence, rowIds, examples } of groups) {
         if (!evidence?.callMessage || !Array.isArray(rowIds)) return unavailable;
@@ -1504,7 +1521,7 @@ function visibleFailureComparison(data, calls, target, hidden) {
             ...(members.length > 5 && { recentLeftOut: members.length - 5 }) });
     }
     return visible.size ? unavailable : { meaning, targetCallMessageStatus, ...(targetReturnedEntries && { targetReturnedEntries }),
-        otherFailedCalls, byField, groups: shown };
+        otherFailedCalls, messageMatches, byField, groups: shown };
 }
 
 // WIRE's notes that change how a reader takes the numbers. Counting rules, the legacy collection and "a completed call

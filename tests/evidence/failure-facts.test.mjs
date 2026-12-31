@@ -265,12 +265,59 @@ function comparisonReader(requests, { hidden = [], unknown = false, aliases = []
             if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
             if (!url.endsWith("/api/snapshot")) return Response.json({});
             const { compareCall, ...input } = JSON.parse(options.body);
-            if (older && compareCall) return Response.json({ error: "Invalid analytics filters." }, { status: 400 });
+            if (older === true && compareCall) return Response.json({ error: "Invalid analytics filters." }, { status: 400 });
             const analytics = buildActivityAnalytics(scenarios, validateAnalyticsInput(input));
-            return Response.json({ scenarios, analytics, exportCatalog: { requests: aliases },
-                ...(compareCall && { failureComparison: buildFailureComparison(analytics.calls, scenarios, compareCall) }) });
+            const failureComparison = compareCall && buildFailureComparison(analytics.calls, scenarios, compareCall);
+            if (older === "fields" && failureComparison) delete failureComparison.messageMatches;
+            return Response.json({ scenarios, analytics, exportCatalog: { requests: aliases }, failureComparison });
         } });
 }
+
+async function sentComparison(reader, input = { interactionId: "r0" }) {
+    const { textResultForLlm } = await toolResult("wire_compare_call", input, () => reader.compareCall(input));
+    return resultData(textResultForLlm).failureComparison;
+}
+
+test("single-call comparison counts earlier tools across evidence groups even when recent examples omit them", async () => {
+    const error = { code: "Refill", message: "The refill window for this invented calendar has closed." };
+    const target = attempt("list_agents", 15, error), masked = attempt("search_paths", 3, error);
+    masked.failureEvidence.diagnostic.status = "redacted";
+    const later = Array.from({ length: 7 }, (_, i) => attempt("ask", 20 + i, error));
+    const earlier = [attempt("get_schema", 14, error, { completedAt: later[0].startedAt }),
+        attempt("get_schema", 11, { ...error, code: "Queue" }), attempt("fetch_blob", 9, error), attempt("list_agents", 7, error)];
+    const tied = attempt("retrieve", 5, error, { startedAt: "2026-12-20T12:00:15-06:00" });
+    const undated = attempt("delete_entity", 1, error, { startedAt: "2026-12-20", completedAt: earlier[0].startedAt });
+    const requests = [[target], [attempt("fetch", 2, error)], [attempt("do_action", 8, error)], later, earlier, [tied, undated, masked]];
+    const reader = comparisonReader(requests, { hidden: [1], aliases: [{ scenarioId: "r1", aliases: ["r2"] }] });
+    const comparison = await sentComparison(reader);
+    assert.deepEqual(comparison.messageMatches, {
+        sameRecordedText: { calls: 13, startedBefore: 4, startedAfter: 7, sameStart: 1, orderUnknown: 1,
+            distinctEarlierOtherTools: 2, earlierCallsByOtherTool: { "workiq-get_schema": 2, "workiq-fetch_blob": 1 } },
+        sameVisibleTextOnly: { calls: 1, startedBefore: 1, startedAfter: 0, sameStart: 0, orderUnknown: 0,
+            distinctEarlierOtherTools: 1, earlierCallsByOtherTool: { "workiq-search_paths": 1 } },
+    });
+    assert.equal(comparison.byField.callMessage.sameRecordedText, 13);
+    assert.equal(comparison.groups[0].recent.length, 5);
+    assert.ok(comparison.groups[0].recent.every(call => call.tool === "workiq-ask"));
+    assert.doesNotMatch(JSON.stringify(comparison), /workiq-(fetch"|do_action)/);
+    const missingStart = await sentComparison(reader, { interactionId: "r5", toolCallId: undated.toolCallId });
+    assert.deepEqual(missingStart.messageMatches.sameRecordedText, { calls: 13, startedBefore: null, startedAfter: null,
+        sameStart: null, orderUnknown: 13, distinctEarlierOtherTools: null, earlierCallsByOtherTool: null });
+});
+
+test("single-call comparison distinguishes zero matching messages from unavailable text and field-only hosts", async () => {
+    const requests = [[attempt("retrieve", 7, slow)], [attempt("fetch", 1, { statusCode: 409 })],
+        [attempt("fetch", 2, { ...slow, message: "The invented service refused this revision." })]];
+    const reader = comparisonReader(requests);
+    const comparison = await sentComparison(reader);
+    assert.deepEqual(comparison.messageMatches.sameRecordedText, { calls: 0, startedBefore: 0, startedAfter: 0,
+        sameStart: 0, orderUnknown: 0, distinctEarlierOtherTools: 0, earlierCallsByOtherTool: {} });
+    const missing = await sentComparison(reader, { interactionId: "r1" });
+    assert.match(missing.messageMatches.unavailable, /message/);
+    const fields = await sentComparison(comparisonReader(requests, { older: "fields" }));
+    assert.deepEqual(fields.byField, comparison.byField);
+    assert.match(fields.messageMatches.unavailable, /WIRE/);
+});
 
 test("single-call comparison separates contrary messages and missing text from shared status, preserving visible text across tools", async () => {
     const failure = { code: "Alpha", statusCode: 409, message: "Permission denied for invented folder." };
@@ -364,6 +411,8 @@ test("single-call comparison counts before fitting examples and keeps each suppo
     const { failureComparison, call, sameOperation } = resultData(textResultForLlm);
     assert.deepEqual(sameOperation.outcomes, { failure: 8 });
     assert.deepEqual(failureComparison.byField.callMessage, { sameVisibleTextOnly: 8 });
+    assert.deepEqual(failureComparison.messageMatches, { sameVisibleTextOnly: { calls: 8, startedBefore: 0, startedAfter: 8,
+        sameStart: 0, orderUnknown: 0, distinctEarlierOtherTools: 0, earlierCallsByOtherTool: {} } });
     const [group] = failureComparison.groups;
     assert.equal(group.evidence.otherCallMessageStatus, "redacted");
     assert.equal(group.count, 8);

@@ -445,8 +445,14 @@ still collects to narrow the results.
   Words kept in a detail of the error or in the call's result are quoted as
   theirs, not as the call's own message.
 - **Compare one failed call.** Ask "Which other calls had this error message?"
+  WIRE counts every other visible failed call with the same message, even
+  when it lists only a few examples. Ask how many started before or after
+  this call and which other tools reported the message earlier. Three
+  earlier calls to one other tool count as three calls and one tool.
+  Tied starts and missing start times have separate counts.
   WIRE compares the calls' own messages across tools. If it kept only part
-  of an error or hid identifying details, only the visible words can match.
+  of an error or hid identifying details, it counts matches on the visible
+  words separately from matches on the full message.
   A missing message doesn't count as a match or a difference. Two calls can
   share an HTTP status, code, signal or failure category and still say
   different things. Errors on returned entries stay separate. Even identical
