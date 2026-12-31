@@ -3642,15 +3642,15 @@ const VARIANTS = {
         + (result.askedAgainBlock ? " For later activity, paste askedAgainBlock instead, keeping its interaction population as written." : " For a question about requests asked again, chart afterProblems' measures instead."),
 };
 
-// Steps for evals and requested deck recommendations, not ordinary failure evidence.
-export const REPEAT = { lookup: "Ask Copilot to repeat only this lookup, not the whole request.",
+// Steps for requested deck recommendations, not ordinary failure evidence.
+const REPEAT = { lookup: "Ask Copilot to repeat only this lookup, not the whole request.",
     check: "Before asking again, check whether anything was already sent or changed. If you can't tell, don't repeat the request." };
 const SUPPORT_DETAILS = "the tool, operation, time and error";
 // What a request's failures may take of a result, beside its own record.
 const ONE_REQUEST_ROOM = 6500;
 const DELIVERY_LIMIT = "A delivery error alone doesn't identify which component responded or why.";
 // An error that mentions contacting support already says when to. The step points to those words, and never turns them into an order.
-export function supportStep({ repeat, several }) {
+function supportStep({ repeat, several }) {
     return [several ? "For each affected call, follow what its recorded error in WIRE says about contacting support. If you contact support, use that call's own reference."
         : `Follow what the error recorded in WIRE says about contacting support. If you contact them, give them ${SUPPORT_DETAILS}.`,
         repeat === "lookup" ? "Asking for the whole request again could repeat anything it sent or changed." : REPEAT.check].join(" ");
@@ -3680,8 +3680,8 @@ export function kindStep(item, compact = false, shared = false) {
     return [before, lookup ? REPEAT.lookup : REPEAT.check, after].filter(Boolean).join(" ");
 }
 const MAY_HAVE_ACTED = "Something may already have been sent or changed.";
-const repeatRisk = item => item[ADVICE]?.repeat === "lookup" ? "Lookup only. The request may include other actions." : MAY_HAVE_ACTED;
-const repeatRiskAndIds = item => repeatRisk(item) + supportIds(item);
+export const repeatRisk = advice => advice?.repeat === "lookup" ? "Lookup only. The request may include other actions." : MAY_HAVE_ACTED;
+const repeatRiskAndIds = item => repeatRisk(item[ADVICE]) + supportIds(item);
 // Every distinct Work IQ request ID the failure's calls recorded (one per call can differ), up to five, then how many more and where
 // to see them; one a message already quotes isn't repeated.
 // WIRE's summary of a call ends with its own request ID ("Work IQ request ID for support: …."); a group whose calls recorded several
@@ -3801,7 +3801,7 @@ export function failuresByReason(tool, input, groups, { room, byTool = [], versi
         || tool === "wire_find_failures" && unsaid(together(own.map(group => reasonOf(group))))))) return null;
     const listed = services => reasons.map(own => {
         const named = withIds && own.some(group => group.members.some(idOf)), reason = together(own.map(group => reasonOf(group, withIds && !named, own.length === 1)));
-        const note = withIds && [repeatRisk(own[0]), own[0].limits[0]].filter(Boolean).join(" ");
+        const note = withIds && [repeatRisk(own[0][ADVICE]), own[0].limits[0]].filter(Boolean).join(" ");
         return [...(own.length === 1 ? [`- ${failureOf(own[0], named, services)} · ${reason}`] : [`- ${reason}`, ...own.map(group => `  - ${failureOf(group, named, services)}`)]),
             note && `  - ${note}`].filter(Boolean).join("\n");
     });
@@ -4002,7 +4002,7 @@ function coverageAnswer(result) {
             title: `${share(matched)} of ${result.hidden ? "visible" : "recorded"} calls match the compared histories`, subtitle: `Work IQ tool calls by history, ${scope}` }) };
 }
 
-function incidentAnswer(result, item, { failureScope, step } = {}) {
+function incidentAnswer(result, item, { failureScope } = {}) {
     const operation = [item.tool, item.operation].filter(Boolean).join(" ");
     const said = saidOf(item), text = said ?? (item.entries ? null : item.summary) ?? item.noMessage ?? missingText(item.messageStatus), { quote, gaps } = item.entries ? { gaps: [] } : entriesOf(item);
     // Without a list of the entries below, their errors come here, in place of a pointer to them.
@@ -4028,8 +4028,7 @@ function incidentAnswer(result, item, { failureScope, step } = {}) {
         lead,
         lead ? `**What failed:** ${operation}${status || named ? ` (${[status, named].filter(Boolean).join("; ")})` : ""}, ${when}, ${timeZoneName(result.period.timeZone)}: ${reason}` : `**${headline}** ${sentenceCase(when)}, ${timeZoneName(result.period.timeZone)}\n\n${reason}`,
         item.entries, item.kind === "delivery" && DELIVERY_LIMIT, item.inRequest, item.history, result[ENDING], item.copilotFailure, result.copilotNotes,
-        ...(step ? [`**Next step:** ${step}${limit ? ` ${limit}` : ""}`, supportIds({ ...item, recorded }).trim()]
-            : [limit, repeatRiskAndIds({ ...item, recorded })]),
+        limit, repeatRiskAndIds({ ...item, recorded }),
         request && `**Request:** ${request}`,
         // Asked for the period's failures, a list of one keeps the period's rate, after the failure it explains.
         !later && failureScope === "period" && result.totals?.calls > 1 && `It was the only failed call: ${pct(1, result.totals.calls)}% (1 of ${result.totals.calls} ${result.filters?.tool ? `${result.filters.tool} calls` : "Work IQ tool calls"}) failed, ${chartRange(result)}, ${timeZoneName(result.period.timeZone)}.`,
@@ -4084,7 +4083,7 @@ export function guide(tool, input, result) {
     }
     if (result.issue) return result;
     if (result.account) return issueAnswer(input, result, answer => fitsWhole(tool, input, { ...answer, closingSentence: `${answer.finding}.` }, NOTICE_ROOM));
-    if (responseType === "value" && tool === "wire_eval_patterns" && input?.incidentAsked && result.incident) return incidentAnswer(result, result.incident, { step: kindStep(result.incident) });
+    if (responseType === "value" && tool === "wire_eval_patterns" && input?.incidentAsked && result.incident) return incidentAnswer(result, result.incident);
     const group = responseType === "value" && tool === "wire_find_failures" && singleFailureGroup(input, result);
     if (group) {
         // A failure list reaches the agent as parts to write from (a finished answer there gets summarized): this one's whole answer is its one part.
@@ -4323,7 +4322,7 @@ function askedOf(input, result) {
     if (asked.includes("requestId")) {
         const withIds = all.filter(group => ids(group).length), named = withIds.filter(asksForId);
         const chosen = named.length ? named : withIds, count = chosen.reduce((sum, group) => sum + ids(group).length, 0);
-        if (chosen.length || !result.pages) lines.push(!chosen.length ? `WIRE recorded no Work IQ request ID for these failed calls. For support, use ${SUPPORT_DETAILS}.`
+        if (chosen.length || !result.pages) lines.push(!chosen.length ? "WIRE recorded no Work IQ request ID for these failed calls."
             : chosen.length === 1 ? `**Work IQ request ID${count === 1 ? "" : "s"} WIRE recorded:** ${ids(chosen[0]).join(", ")} (${what(chosen[0])}).`
             : `**Work IQ request IDs WIRE recorded:**\n${chosen.map(group => `- ${what(group)}: ${ids(group).join(", ")}`).join("\n")}`);
     }

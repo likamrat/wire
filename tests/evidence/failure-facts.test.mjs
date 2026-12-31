@@ -305,8 +305,7 @@ async function routes(t, requests, change = snapshot => snapshot, chatOf = () =>
         breakdown: await ask("wire_query", { ...day, groupBy: "tool", asked: ["breakdown", "failures"] }, "How many calls failed on Dec 20 by tool, and why?", "query"),
         again: await ask("wire_eval_patterns", { ...day, asked: ["retry", "calls"] }, "Was the failed call on Dec 20 tried again?", "evalPatterns") };
 }
-const ADVICE_ROUTES = ["card", "again"];
-const EVIDENCE_ROUTES = ["byCard", "byDate", "list", "reasons", "counts", "breakdown"];
+const EVIDENCE_ROUTES = ["byCard", "byDate", "list", "reasons", "counts", "breakdown", "again"];
 // The card's own line on later calls in the chat, for the first request's failures.
 const laterOnCard = ({ snapshot, results, failed }) => results.failureInsights(snapshot.scenarios.find(item => item.scenarioId === "request-0").failureFacts, failed.map(call => call.toolCallId),
     { moment: value => new Date(value).toLocaleString("en-US", { timeZone: "UTC", dateStyle: "medium", timeStyle: "medium" }) + ", UTC" }).find(item => item.key === "later").text;
@@ -315,7 +314,7 @@ const laterLines = read => Object.fromEntries([["reader", laterOnCard(read)], ..
     .map(([place, text]) => [place, straight(text).replaceAll("\u202f", " ")]));
 const everyPlace = text => ({ reader: text, byCard: text, byDate: text });
 
-test("ordinary failures give repeat risk without advice; the card and evals keep their steps, including for an older WIRE", async t => {
+test("ordinary failures and repeat questions give risk without advice; the card keeps its step, including for an older WIRE", async t => {
     const cases = Object.keys(REQUESTS).map(name => [name, [attempt(name, 0, slow)], ["do_action", "create_entity", "update_entity", "delete_entity"].includes(name) ? CHECK : LOOKUP]);
     cases.push(["ask to a chosen agent", [attempt("ask", 0, slow, { requestArgs: { question: "Invented question", agentId: "invented-agent" } })], CHECK],
         ["ask with a blank question", [attempt("ask", 0, slow, { requestArgs: { question: " " } })], CHECK],
@@ -329,20 +328,18 @@ test("ordinary failures give repeat risk without advice; the card and evals keep
         const read = await routes(t, [calls]), other = expected === CHECK ? LOOKUP : CHECK;
         for (const route of EVIDENCE_ROUTES) {
             assert.ok(read[route].sent.includes(expected === CHECK ? MAY_HAVE_ACTED : LOOKUP_ONLY), `${name}, ${route}`);
-            assert.doesNotMatch(read[route].sent, /What you can do:|Ask Copilot to repeat|Before asking again|Follow what the error|If it fails again/, `${name}, ${route}`);
+            assert.doesNotMatch(read[route].sent, /What you can do:|Next step:|Ask Copilot to repeat|Before asking again|Follow what the error|If it fails again|ask (?:Copilot )?again in/i, `${name}, ${route}`);
         }
-        for (const route of ADVICE_ROUTES) {
-            assert.ok(read[route].text.includes(expected), `${name}, ${route}: ${read[route].text}`);
-            assert.ok(!read[route].text.includes(other) && !/ask (?:Copilot )?again in/i.test(read[route].text), `${name}, ${route}`);
-        }
+        assert.ok(read.card.text.includes(expected), `${name}, card: ${read.card.text}`);
+        assert.ok(!read.card.text.includes(other) && !/ask (?:Copilot )?again in/i.test(read.card.text), `${name}, card`);
     }
     const direct = await routes(t, [[attempt("fetch", 0, { code: "failure", message: "Contact support with the request ID." })]]);
     for (const route of EVIDENCE_ROUTES) assert.match(direct[route].text, /"Contact support with the request ID\."/);
-    for (const route of ADVICE_ROUTES) assert.ok(/Follow what the error (?:in Call details|recorded in WIRE) says about contacting support/.test(direct[route].text) && !direct[route].text.includes(LOOKUP), `${route}: the service's own words, not WIRE's order`);
+    assert.ok(direct.card.text.includes("Follow what the error in Call details says about contacting support") && !direct.card.text.includes(LOOKUP), "card: the service's own words, not WIRE's order");
     assert.equal(callAdvice({ tool: "workiq-invented", requestArgs: REQUESTS.fetch }).repeat, "check", "a tool WIRE doesn't know");
     const older = await routes(t, [[attempt("fetch", 0, slow)]], snapshot => JSON.parse(JSON.stringify(snapshot, (key, value) => key === "advice" ? undefined : value)));
     for (const route of EVIDENCE_ROUTES) assert.ok(older[route].text.includes(MAY_HAVE_ACTED), route);
-    for (const route of ADVICE_ROUTES) assert.ok(older[route].text.includes(CHECK), route);
+    assert.ok(older.card.text.includes(CHECK));
 });
 
 const MAY_REPEAT = "Asking for the whole request again could repeat anything it sent or changed.";
@@ -355,17 +352,13 @@ test("a failed lookup whose error mentions contacting support points to those wo
         assert.match(read[route].text, /"If you are unsure whether to retry, contact support first\.".*Lookup only/s);
         assert.doesNotMatch(read[route].text, RETRY_ORDER);
     }
-    for (const route of ADVICE_ROUTES) {
-        if (route !== "card") assert.ok(read[route].text.includes(`Follow what the error recorded in WIRE says about contacting support. If you contact them, give them the tool, operation, time and error. ${MAY_REPEAT}`), `${route}: ${read[route].text}`);
-        assert.doesNotMatch(read[route].text, RETRY_ORDER, route);
-    }
+    assert.doesNotMatch(read.card.text, RETRY_ORDER);
 });
 
 test("a failed send whose error mentions contacting support points to those words, then checks first", async t => {
     const read = await routes(t, [[attempt("do_action", 0, { code: "failure", message: "If you are unsure whether to retry, contact support first." })]]);
     assert.equal(read.card.text, `Follow what the error in Call details says about contacting support. If you contact them, give them the time the call started. ${CHECK}`);
     for (const route of EVIDENCE_ROUTES) assert.match(read[route].text, /"If you are unsure whether to retry, contact support first\.".*may already have been sent or changed/s);
-    for (const route of ADVICE_ROUTES.filter(route => route !== "card")) assert.ok(read[route].text.includes(`about contacting support. If you contact them, give them the tool, operation, time and error. ${CHECK}`), `${route}: ${read[route].text}`);
 });
 
 test("an item too large to return whose error mentions contacting support isn't asked for in parts", async t => {
@@ -380,13 +373,16 @@ test("several failures point to each call's own words about support when any one
     const { card, again } = await routes(t, [[first, attempt("fetch", 5, { code: "failure", message: "Contact Work IQ support before asking for this again." })]]);
     const each = `For each affected call, follow what its recorded error in WIRE says about contacting support. If you contact support, use that call's own reference. ${MAY_REPEAT}`;
     assert.equal(card.text, each);
-    assert.ok(again.text.split("\n").includes(each), again.text);
+    assert.match(again.text, /"Contact Work IQ support before asking for this again\."/);
+    assert.match(again.text, new RegExp(`started Dec 20, 6:00:00.PM.*Work IQ request ID ${id}`));
+    assert.ok(again.text.endsWith(LOOKUP_ONLY), again.text);
+    assert.doesNotMatch(again.text, /If you contact support|follow what its recorded error/i);
 });
 
 test("a later completed send leaves the order alone: support's own words, then the check before asking again", async t => {
     const read = await routes(t, [[attempt("do_action", 0, { code: "failure", message: "If you are unsure whether to retry, contact support first." })], [attempt("do_action", 180, null)]]);
     for (const route of EVIDENCE_ROUTES) assert.match(read[route].text, /"If you are unsure whether to retry, contact support first\.".*may already have been sent or changed/s);
-    for (const route of ADVICE_ROUTES) assert.match(read[route].text, /says about contacting support\. If you contact them, give them [^.]+\. Before asking again, check whether/, route);
+    assert.match(read.card.text, /says about contacting support\. If you contact them, give them [^.]+\. Before asking again, check whether/);
 });
 
 test("a call with a returned entry's error still points to its own words about support on the card", async t => {
@@ -404,7 +400,7 @@ test("a group of failures checks first when any member might have acted, whichev
     const results = createRecordedResults({ screen: true }), member = repeat => ({ tool: "workiq-fetch", failureEvidence: timeout, advice: { repeat, subject: "lookup" } });
     for (const order of [["lookup", "check"], ["check", "lookup"]]) assert.equal(straight(results.failureGuide(results.groupCall(order.map(member)), 2).step), CHECK);
     const both = await routes(t, [[attempt("fetch", 0, slow), attempt("do_action", 5, slow)]]);
-    assert.ok(both.again.text.includes(CHECK) && !both.again.text.includes(LOOKUP), "one closing line for both calls");
+    assert.ok(both.again.text.endsWith(MAY_HAVE_ACTED) && !both.again.text.includes(LOOKUP_ONLY), "one closing risk for both calls");
     for (const count of [5, 40]) {
         const names = ["fetch", "retrieve", "do_action", "create_entity"];
         const { byCard, byDate, evidence, day } = await routes(t, [Array.from({ length: count }, (_, i) => attempt(names[i % 4], i, { code: `Code${i}`, message: `Invented failure ${i}.` }))]);
@@ -500,7 +496,7 @@ test("a question that timed out never sends the person to the answer of a differ
         [attempt("ask", 7200, null, { requestArgs: { question: "When is the invented picnic?" } })]]);
     for (const route of ["byCard", "byDate"]) assert.match(read[route].text, /A later workiq-ask call completed\. It started Dec 20, 2026, 8:00:00.PM, UTC, about 20 hours after the failed call started\./, route);
     const places = ["card", "byCard", "byDate", "counts", "list", "again"];
-    for (const place of places) assert.ok(read[place].text.includes(ADVICE_ROUTES.includes(place) ? LOOKUP : LOOKUP_ONLY), `${place}: ${read[place].text}`);
+    for (const place of places) assert.ok(read[place].text.includes(place === "card" ? LOOKUP : LOOKUP_ONLY), `${place}: ${read[place].text}`);
     assert.deepEqual(places.filter(place => /later matching call|check (?:its|the) result/i.test(read[place].text)), [], "places that send the person to the other question's answer");
 });
 
@@ -512,7 +508,7 @@ test("one chat's messages failing never sends the person to another chat's messa
         assert.doesNotMatch(read[route].text, /on the same path/, route);
     }
     const places = ["card", "byCard", "byDate", "counts", "list", "again"];
-    assert.deepEqual(places.filter(place => !read[place].text.includes(ADVICE_ROUTES.includes(place) ? LOOKUP : LOOKUP_ONLY) || /later matching call|check (?:its|the) result/i.test(read[place].text)), [], "places that send the person to the other chat");
+    assert.deepEqual(places.filter(place => !read[place].text.includes(place === "card" ? LOOKUP : LOOKUP_ONLY) || /later matching call|check (?:its|the) result/i.test(read[place].text)), [], "places that send the person to the other chat");
     // Both chats loaded later: two calls completed, and only one was on the failed call's path.
     const claims = [];
     for (const order of [["INVENTED-A", "INVENTED-B"], ["INVENTED-B", "INVENTED-A"]]) {
@@ -821,7 +817,7 @@ test("no line says that nothing completed after the last failure when WIRE could
 test("a failed delete still carries repeat risk after a later delete of the same item completed", async t => {
     const read = await routes(t, [[attempt("delete_entity", 0, slow)], [attempt("delete_entity", 180, null)]]);
     for (const place of ["card", "byCard", "byDate", "counts", "list", "again"]) {
-        const warning = ADVICE_ROUTES.includes(place) ? CHECK : MAY_HAVE_ACTED;
+        const warning = place === "card" ? CHECK : MAY_HAVE_ACTED;
         assert.ok(read[place].text.includes(warning), `${place}: ${read[place].text}`);
         assert.doesNotMatch(read[place].text.replace(warning, ""), /repeat only|try later|ask (?:Copilot )?again in|check (?:its|the) result|recovered|resolved/i, place);
     }

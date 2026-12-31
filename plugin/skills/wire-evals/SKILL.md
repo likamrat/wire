@@ -29,7 +29,7 @@ Call `wire_eval_patterns` once for the period meant (default: the last 30 days).
 
 For frequency alone, post the ready answer with its dated finding, separate outcomes, gaps, chart when supplied and link to the underlying failed calls. Stop there. A request count is not a failed-call count. Don't add a case list or individual diagnostics. For a specific failure or requested breakdown, keep the exact operation, recorded reason, status, codes, Work IQ request IDs and direct links. If both are requested, put the figures first.
 
-For one incident, give the operation and error first, then what happened later in that chat. Say whether the first match completed, failed or has an unknown outcome. A subsequent completion is a separate fact. Keep the step, request and link. Don't turn one observation into percentages unless the user asks for a measure or chart.
+For one incident, keep the operation, error, repeat risk, request and link. Say whether the first match in that chat completed, failed or has an unknown outcome. A later completion is separate. Give percentages only for requested measures or charts. Offer advice only when asked, labeled as your own.
 
 For cases, `morePatterns` summarizes the remaining patterns. List them with `kind` or `tool`; IDs stay stable. Pass up to 5 selected pattern IDs in `details` for times, durations, every recorded error, later activity and evidence links. Don't substitute another tool's counts.
 

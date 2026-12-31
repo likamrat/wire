@@ -1143,7 +1143,7 @@ const MODEL_REQUEST = {
     "not-linked": "no model request linked to this call",
     conflicting: "no confirmed model request ID (Copilot's records disagree about the link to this call)",
     unavailable: "model request ID not available from this WIRE",
-    unread: "model request ID not read (WIRE couldn't read it just now, so ask again in a moment)",
+    unread: "model request ID not read (WIRE couldn't read it just now)",
 };
 const requestErrors = run => (run.errors ?? []).filter(error => error.linkedToPrompt !== false);
 export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso => iso, supportFirst = false, withErrors = false) {
@@ -1165,12 +1165,11 @@ export function idLinesOf(ids, calls, fallbackSession, run = null, local = iso =
     const noModelId = call => MODEL_REQUEST[requestOf(call).status] ?? MODEL_REQUEST["not-linked"];
     const line = call => { const failure = failed.includes(call), workIq = call.failure?.requestId ? `Work IQ request ID ${failure ? "for support: " : ""}${call.failure.requestId}` : "no Work IQ request ID recorded";
         return `- ${call.tool}${call.started ? `, ${call.started}` : ""}: ${[failure && "failed", failure && withErrors && supportError(call), modelId(call) ?? (!failed.length && noModelId(call)), workIq].filter(Boolean).join("; ")}`; };
-    const advice = "- If you contact Work IQ support about a failed call with no Work IQ request ID, give its tool, start time and error.";
     // Beside failed calls, the others with neither ID are counted, and so is each reason for a missing model request ID.
     const count = (n, what) => `${n} ${what}${n > 1 ? "s" : ""}`, rest = timed.filter(call => !failed.includes(call)), listed = rest.filter(call => !failed.length || modelId(call) || call.failure?.requestId), others = rest.length - listed.length;
     const reasons = failed.length ? [...Map.groupBy(timed.filter(call => !modelId(call)), noModelId)].map(([text, { length }]) => [length, (length > 1 ? text.replace("this call", "these calls") : text).replace(/^model request ID /, "")]) : [];
     const models = reasons[0]?.[0] === timed.length ? `${timed.length > 1 ? `s, all ${timed.length} calls` : ""}: ${reasons[0][1]}` : `s: ${reasons.map(([n, text]) => `${count(n, "call")}, ${text}`).join("; ")}`;
-    return [...failed.map(line), failed.some(call => !call.failure?.requestId) && advice, `- Copilot session ID: ${sessionId ? `${sessionId} (${role})` : "not recorded"}`, ...listed.map(line),
+    return [...failed.map(line), `- Copilot session ID: ${sessionId ? `${sessionId} (${role})` : "not recorded"}`, ...listed.map(line),
         others && `- ${count(others, "other call")}: no Work IQ request ID recorded`, reasons.length && `- Model request ID${models}`, ...errors].filter(Boolean).join("\n");
 }
 

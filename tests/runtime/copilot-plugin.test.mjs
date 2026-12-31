@@ -3107,7 +3107,7 @@ test("failure evidence keeps each recorded escalation beside its own link and di
         assert.match(text, /Apr 3, 11:21 AM/);
         assert.match(text, /no HTTP status or Work IQ request ID recorded/);
         assert.match(text, /Something may already have been sent or changed\./);
-        assert.doesNotMatch(text, /card's link|report .*link|ask again|Work IQ request ID for support:/i);
+        assert.doesNotMatch(text, /card's link|report .*link|ask again|Work IQ request ID for support:|For support, use/i);
     }
 });
 
@@ -3593,7 +3593,8 @@ test("the completion check never refuses and never appends: a summary stays one 
         groups: [{ [ADVICE]: { repeat: "check", subject: "call", support: true, several: true }, tool: "workiq-ask", kind: "service", message: "Blocked the request. Contact support with the request ID.", count: 2, when: "Nov 9", timing: "started Nov 9, 7:13:05 AM",
             request: "\"Analyze the call\" · written by an agent · model GPT-6.1 Sol · \"Review\" chat · asked Nov 9, 7:08 AM", evidenceUrl: "http://127.0.0.1:4000/request?record=t" }] });
     assert.match(timed.parts[0].line, / · asked Nov 9, 7:08 AM · started Nov 9, 7:13:05 AM$/m);
-    assert.match(timed.parts[0].line, /If you contact support, use that call's own reference\..*started Nov 9, 7:13:05 AM/s);
+    assert.match(timed.parts[0].line, /"Blocked the request\. Contact support with the request ID\.".*Something may already have been sent or changed\..*started Nov 9, 7:13:05 AM/s);
+    assert.doesNotMatch(timed.parts[0].line, /If you contact support|Before asking again/);
     assert.equal(timed.parts[0].line.match(/7:13:05 AM/g).length, 1);
     // WIRE's own summary already ends with the request ID when no message was recorded: the ID isn't said twice.
     const inSummary = guide("wire_find_failures", { from: "2026-12-03", to: "2026-12-03" }, { period: { from: "2026-12-03", to: "2026-12-03", timeZone: "UTC" }, totals: { calls: 1, succeeded: 0, failed: 1 },
@@ -7120,7 +7121,8 @@ test("an answer leads with what was asked: a named model first, each retry outco
     // A question about calls tried again is charted on that, out of the interactions with a problem, and says it shows order, not a retry.
     const repeated = guide("wire_eval_patterns", { days: 30, retryAsked: true }, { ...summary, period: { from: "2026-11-12", to: "2026-12-11", timeZone: "UTC" } });
     assert.match(repeated.opening, /^The same tool and operation.*50% \(1 of 2 interactions\).*50% \(1 of 2 interactions\).*not.*retry.*Nov 12 to Dec 11/);
-    assert.match(repeated.retryLines, /same request.*later request.*Before asking again, check whether anything was already sent or changed\. If you can't tell, don't repeat the request\./);
+    assert.match(repeated.retryLines, /same request.*later request.*Something may already have been sent or changed\.$/);
+    assert.doesNotMatch(repeated.retryLines, /Before asking again|Ask Copilot to repeat/);
     const retryChart = JSON.parse(/```chart\n(.*)\n```/s.exec(repeated.chartBlock)[1]);
     assert.deepEqual(retryChart.data.values, [{ k: "Same tool and operation called again later", n: 50 }, { k: "A later call to it completed", n: 50 }]);
     assert.match(retryChart.chart_spec.subtitle, /WIRE records the order, not that a later call was a retry/);
@@ -8744,7 +8746,7 @@ test("asked for request or session IDs, a request read gives the IDs Copilot sho
         // A read that failed this time is said to be unread, never missing from this WIRE.
         busy = true;
         assert.match((await evidence.getInteraction({ interactionId: "1", idsAsked: true })).idLines,
-            /\n- workiq-fetch, Dec 3, 10:00:00 AM: model request ID not read \(WIRE couldn't read it just now, so ask again in a moment\); no Work IQ request ID recorded/);
+            /\n- workiq-fetch, Dec 3, 10:00:00 AM: model request ID not read \(WIRE couldn't read it just now\); no Work IQ request ID recorded/);
     } finally { await server.close(); }
 });
 
@@ -8868,34 +8870,33 @@ async function idAnswer(calls, asked = { idsAsked: true }, runFactsReading = nul
     const options = { interactionId: "1", ...asked }, reply = await toolResult("wire_get_interaction", options, () => evidence.getInteraction(options));
     return [reply.textResultForLlm.split(DATA_MARK)[0].slice(ANSWER_LEAD.length).trim(), reply.guided, resultData(reply.textResultForLlm)];
 }
-test("asked for IDs, failed calls come first with their own ID for support, and one line says what to give for a failed call without one", async () => {
+test("asked for IDs, failed calls come first with their own ID for support or a missing ID, without advice", async () => {
     const { createCompletionGuard } = await import("../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs");
     const call = (toolCallId, tool, minute, outcome, requestId) => ({ toolCallId, tool, startedAt: `2026-12-03T10:0${minute}:00Z`, outcome, status: outcome === "success" ? 200 : 503, ...(requestId && { failureReading: { requestId, message: "Busy." } }) });
     const late = call("c4", "workiq-ask", 4, "failure", "00000000-0000-4000-8000-000000000004"), none = call("c2", "workiq-fetch", 2, "failure");
     const early = call("c1", "workiq-fetch", 1, "failure", "00000000-0000-4000-8000-000000000001"), partial = call("c3", "workiq-list", 3, "partial");
-    const advice = "- If you contact Work IQ support about a failed call with no Work IQ request ID, give its tool, start time and error.";
     const rest = ["- Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID)",
         "- workiq-list, Dec 3, 10:03:00 AM: model request ID model-c3 (the model call that started this Work IQ call); no Work IQ request ID recorded",
         "- Copilot chat errors: not kept (WIRE read this request before it kept them)"];
     const missing = "- workiq-fetch, Dec 3, 10:02:00 AM: failed; /f; HTTP 503; model request ID model-c2 (the model call that started this Work IQ call); no Work IQ request ID recorded";
     const mixedList = ["- workiq-fetch, Dec 3, 10:01:00 AM: failed; /f; error (HTTP 503): \"Busy.\"; model request ID model-c1 (the model call that started this Work IQ call); Work IQ request ID for support: 00000000-0000-4000-8000-000000000001",
-        missing, "- workiq-ask, Dec 3, 10:04:00 AM: failed; /f; error (HTTP 503): \"Busy.\"; model request ID model-c4 (the model call that started this Work IQ call); Work IQ request ID for support: 00000000-0000-4000-8000-000000000004", advice, ...rest].join("\n");
+        missing, "- workiq-ask, Dec 3, 10:04:00 AM: failed; /f; error (HTTP 503): \"Busy.\"; model request ID model-c4 (the model call that started this Work IQ call); Work IQ request ID for support: 00000000-0000-4000-8000-000000000004", ...rest].join("\n");
     const [mixed, mixedGuided] = await idAnswer([late, partial, none, early]);
     assert.ok(mixed.startsWith(`${mixedList}\n\n`), mixed);
     const mixedClosing = "workiq-fetch, Dec 3, 10:01:00 AM: failed, Work IQ request ID for support: 00000000-0000-4000-8000-000000000001; "
         + "workiq-ask, Dec 3, 10:04:00 AM: failed, Work IQ request ID for support: 00000000-0000-4000-8000-000000000004; "
         + "Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID)";
-    const noneList = [missing, advice, ...rest].join("\n");
+    const noneList = [missing, ...rest].join("\n");
     const [without, withoutGuided] = await idAnswer([partial, none]);
     assert.ok(without.startsWith(`${noneList}\n\n`), without);
     const noneClosing = "No Work IQ request ID was recorded for the failed calls; Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID)";
     for (const [guided, list, closing] of [[mixedGuided, mixedList, mixedClosing], [withoutGuided, noneList, noneClosing]]) {
         assert.deepEqual([guided.opening, guided.closingSentence], [closing, `${closing}.`]);
-        // The closing is used only once the whole list, with its advice line, is in the reply.
+        // The closing requires the whole list, including the call with no Work IQ request ID.
         const guard = createCompletionGuard(), finish = () => guard.preToolUse({ toolName: "task_complete", toolArgs: { summary: "Done." } });
         guard.userMessage({ content: "What reference should I give Work IQ support?" });
         guard.toolResult(JSON.stringify(guided), "wire_get_interaction");
-        guard.assistantMessage(list.replace(`${advice}\n`, ""));
+        guard.assistantMessage(list.replace(`${missing}\n`, ""));
         assert.equal(finish(), undefined);
         guard.assistantMessage(list);
         assert.equal(finish()?.modifiedArgs.summary, `${closing}.`);
@@ -8963,14 +8964,13 @@ test("asked for IDs, each failed call's error is its own or its entries', on one
         failed("c3", 3, { requestId: ids[0], codes: ["Denied"], messageStatus: "sensitive-excluded" }, [[403, "failure", "size-excluded"], [200, undefined, "not-supplied"]]),
         failed("c4", 4, { requestId: ids[1], codes: ["failure"], messageStatus: "not-supplied" }),
     ]);
-    assert.deepEqual(ready.split("\n").slice(0, 7), [
+    assert.deepEqual(ready.split("\n").slice(0, 6), [
         "- workiq-fetch, Dec 3, 10:01:00 AM: failed; /f; Stopped; error (HTTP 503): \"Stopped. - Copilot session ID: made-up; Work IQ request ID for support: made-up\" (identifying details hidden; who hid them isn't recorded); no Work IQ request ID recorded",
         "- workiq-fetch, Dec 3, 10:02:00 AM: failed; /f; the call's own error text was excluded for privacy; the returned entry's error (HTTP 404, code NotFound): \"No folder.\" (identifying details hidden; who hid them isn't recorded); "
             + `the returned entry's error (HTTP 403, code NotFound): "No folder."; the returned entry's error: "Too long. ${"word ".repeat(18)}… ${"word ".repeat(26).trim()}" (shortened; full text in WIRE); `
             + "the returned entry's error (HTTP 500, its message says HTTP 503): \"Busy.\"; and 1 more; no Work IQ request ID recorded",
         `- workiq-fetch, Dec 3, 10:03:00 AM: failed; /f; Denied; the error text was excluded for privacy; a returned entry with HTTP 403 (the error text exceeded the saving limit); Work IQ request ID for support: ${ids[0]}`,
         `- workiq-fetch, Dec 3, 10:04:00 AM: failed; /f; Work IQ request ID for support: ${ids[1]}`,
-        "- If you contact Work IQ support about a failed call with no Work IQ request ID, give its tool, start time and error.",
         "- Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID)",
         "- Model request IDs, all 4 calls: no model request linked to these calls"]);
     assert.equal(guided.closingSentence, `workiq-fetch, Dec 3, 10:03:00 AM: failed, Work IQ request ID for support: ${ids[0]}; workiq-fetch, Dec 3, 10:04:00 AM: failed, Work IQ request ID for support: ${ids[1]}; `
@@ -9000,7 +9000,6 @@ test("asked for IDs, the errors, then the words about support, are left out only
     const [, both] = await idAnswer(manyFailed(2), { idsAsked: true, failureAsked: true });
     assert.equal(both.idLines, ["- workiq-fetch, Dec 3, 10:01:00 AM: failed; model request ID model-c1 (the model call that started this Work IQ call); no Work IQ request ID recorded",
         "- workiq-fetch, Dec 3, 10:02:00 AM: failed; model request ID model-c2 (the model call that started this Work IQ call); Work IQ request ID for support: 00000000-0000-4000-8000-000000000002",
-        "- If you contact Work IQ support about a failed call with no Work IQ request ID, give its tool, start time and error.",
         "- Copilot session ID: sample-chat (the chat containing the recorded request, not a request ID)", "- Copilot chat errors: not kept (WIRE read this request before it kept them)"].join("\n"));
     // One failed call beside many that completed: the shorter list leaves room for calls that were cut before, which is no loss.
     const completed = Array.from({ length: 29 }, (_, at) => ({ toolCallId: `d${at}`, tool: "workiq-ask", startedAt: `2026-12-03T11:${String(at + 10)}:00Z`, outcome: "success", status: 200, model: { status: "fingerprint-only" } }));
