@@ -1553,6 +1553,8 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
             guard.assistantMessage(line);
             const summary = diagnostic ? "Done." : "The whole call had the same error as the entry.";
             assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary, closingSentence);
+            assert.equal(line.includes(diagnostic ? "Sign in to Work IQ again in Copilot." : "Check the affected entry in WIRE. Ask Copilot to repeat only this lookup, not the whole request."), lookup);
+            if (!lookup) assert.doesNotMatch(line, /What you can do:/);
             answers.push({ line, closingSentence });
         }
         snapshot.requestActivity["reported-api"] = [];
@@ -1569,7 +1571,7 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
         for (const { line, closingSentence } of await read(status, code, message)) {
             assert.match(line, /workiq-fetch \/me\/messages.*returned entry.*not a confirmed cause/i);
             assert.ok(line.includes(title) && line.includes(code) && line.includes(`HTTP ${status}`));
-            assert.match(line, /no call HTTP status.*Check the affected entry in WIRE\. Ask Copilot to repeat only this lookup, not the whole request\./s);
+            assert.match(line, /no call HTTP status/);
             assert.doesNotMatch(line, /Sign in to Work IQ|reconnect Work IQ/i);
             assert.match(closingSentence, /workiq-fetch \/me\/messages.*returned entry.*not a confirmed cause/i);
         }
@@ -1579,7 +1581,7 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
         { index: 4, statusCode: 502, errorCode: "Gateway", errorDiagnostic: { version: 1, status: "recorded", message: "Outside the entry limit." } }];
     for (const { line } of await read(404, "MissingTarget", missing, own, extra)) {
         assert.ok(line.includes("HTTP 401") && line.includes("SessionExpired"));
-        assert.match(line, /Call: .*"Sign in again\.".*It returned 5 entries.*HTTP 404.*HTTP 502.*Gateway.*Sign in to Work IQ again.*ref-71/s);
+        assert.match(line, /Call: .*"Sign in again\.".*It returned 5 entries.*HTTP 404.*HTTP 502.*Gateway.*ref-71/s);
         assert.doesNotMatch(line, /not a confirmed cause|Outside the entry limit/);
     }
 });

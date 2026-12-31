@@ -1286,7 +1286,6 @@ export function selectedFailureFor(input, interactionId, calls) {
     return { id, call: matches.length === 1 && matches[0].outcome === "failure" ? matches[0] : null };
 }
 function callContext(result, failed, shownIds) {
-    const said = lookupsSaid();
     const lines = failed.map(call => {
         const fact = result.failureFacts?.failures?.find(entry => entry.toolCallIds?.includes(call.toolCallId));
         const message = call.failure?.message ?? fact?.message;
@@ -1296,7 +1295,7 @@ function callContext(result, failed, shownIds) {
         const value = says(item);
         const start = !call.ended && call.started && shownIds && shownIds.includes(`- ${call.tool}, ${call.started}: `) ? null : callTiming(call);
         return `- ${[call.tool, call.operation, start].filter(Boolean).join(" · ")}: ${owned(item, codesBefore(item, value) + value, (wordless(item) ? " (no error message recorded)" : "") + (item.httpStatus == null ? " (no call HTTP status recorded)" : "")
-            + (!item.requestId && !GUID.test(value) ? " (no Work IQ request ID recorded)" : ""))} · ${stepFor(item, said(item))}`;
+            + (!item.requestId && !GUID.test(value) ? " (no Work IQ request ID recorded)" : ""))} · ${repeatRiskAndIds(item)}`;
     });
     return [result.request, ...lines, result.evidenceUrl && `[Open in WIRE](${result.evidenceUrl})`].filter(Boolean).join("\n");
 }
@@ -1352,7 +1351,7 @@ function failureTiming(input, result) {
         ...(input.unkeptAsked && { unkept: unkeptLine(input) }),
         ...(input.experimentAsked && { experimentLines: result.experimentLines }),
         ...(input.reasoningAsked && { reasoningLine: REASONING_LINE, callLines: callSequence(failures, input) }),
-        reply: "Give opening then failureContext in full, with the action and link. Include every requested detail and label identifiers as given. For support use the recorded call boundaries, time zone and Work IQ request ID, not the local link.",
+        reply: "Give opening then failureContext in full, with the link. Include every requested detail and label identifiers as given. For support use the recorded call boundaries, time zone and Work IQ request ID, not the local link.",
         present: ["Only the supplied offsets measure time from the linked prompt. A card label can omit seconds. Never infer an absent boundary from duration or the final reply. Keep returned entry status separate from the call's status.",
             cardDetails(input), input.workIqAsked && WORKIQ_SETTINGS].filter(Boolean).join(" ") };
 }
@@ -3687,6 +3686,8 @@ export function kindStep(item, compact = false, shared = false, again = false) {
     return [before, !lookup ? REPEAT.check : again ? LOOKUP_AGAIN : REPEAT.lookup, after].filter(Boolean).join(" ");
 }
 const stepFor = (item, again = false) => kindStep(item, false, false, again) + supportIds(item);
+const MAY_HAVE_ACTED = "Something may already have been sent or changed.";
+const repeatRiskAndIds = item => (item[ADVICE].repeat === "lookup" ? "Lookup only. The request may include other actions." : MAY_HAVE_ACTED) + supportIds(item);
 const briefStep = (item, again) => kindStep(item, true, false, again);
 // Every distinct Work IQ request ID the failure's calls recorded (one per call can differ), up to five, then how many more and where
 // to see them; one a message already quotes isn't repeated.
@@ -3841,8 +3842,7 @@ export function callTimings(calls) {
         : `${time} (${group.length} calls at the same displayed second; this time alone can't distinguish them)`);
 }
 
-// A failure answer to post as written: the reading, each failure's recorded error word for word (no reading of why: WIRE's note only when it changes the step), a next
-// step and its evidence link, WIRE's note when it changes the step, and the prompts. `mustContain` lists what the reply has to keep.
+// One request carries repeat risk and support IDs; period groups also get a next step.
 // `sizing`: any line may come to open a page, so each is measured with the full lookup sentence.
 function failureAnswer(result, reading, suggestions, overview = false, sizing = false) {
     // A call with no message text says why when WIRE kept it back, next to WIRE's note.
@@ -3924,7 +3924,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
         const missing = unrecordedOf(item, added);
         return [`- **${item.head}** · ${owned(item, recorded, missing ? ` (${missing})` : "", item.separate ? "Call" : "Recorded", added)}`
             + `${item.entries ? ` · ${item.entries}` : ""}${item.link ? ` [Open in WIRE](${item.link})` : ""}`,
-        `  - What you can do: ${stepFor(item, again)}`,
+        result.failureFacts ? `  - ${repeatRiskAndIds(item)}` : `  - What you can do: ${stepFor(item, again)}`,
         item.ending && `  - ${item.ending}`,
         `${asked.length ? `  - ${asked.join(" · ")}` : ""}${asked.length ? context : context.slice(1)}`,
         item.share && `  - ${item.share}`].filter(Boolean).join("\n");
@@ -3945,7 +3945,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
     if (unlisted.length) {
         const calls = unlisted.reduce((sum, item) => sum + item.count, 0), more = `${unlisted.length} more reason${unlisted.length === 1 ? "" : "s"}`;
         lines.push([`- **${more} (${calls} failed call${calls === 1 ? "" : "s"}) in this request aren't listed here.** [Open in WIRE](${result.evidenceUrl})`,
-            unlisted.some(item => item[ADVICE].repeat === "check") && `  - What you can do: ${REPEAT.check}`].filter(Boolean).join("\n"));
+            unlisted.some(item => item[ADVICE].repeat === "check") && `  - ${MAY_HAVE_ACTED}`].filter(Boolean).join("\n"));
     }
     const block = (later ? [`**More failure groups (part ${paged.page} of ${paged.of}):**`, ...others, ""] : [reading ? `${reading}` : "<how you read the question>", "",
         ...lines, "",
@@ -3963,7 +3963,7 @@ function failureAnswer(result, reading, suggestions, overview = false, sizing = 
     // The agent writes the answer from these parts (a finished answer in a tool result gets summarized, not posted); the block
     // itself stays with the completion check, which carries whatever the reply left out.
     const parts = failures.slice(0, lines.length - (unlisted.length ? 1 : 0)).map((item, index) => ({ line: lines[index], head: item.head, ...(item.request && { request: item.request }), recorded: item.recorded ?? "no message recorded", message: item.message, [WORDS]: item[WORDS], [SILENT]: item[SILENT], [RECORDED]: { codes: item.codes, httpStatus: item.httpStatus, requestId: item.requestId, requestIds: item.requestIds }, ...(item.kindTitle && { kindTitle: item.kindTitle }),
-        nextStep: stepFor(item), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
+        ...(!result.failureFacts && { nextStep: stepFor(item) }), ...(item.meaning && { note: item.meaning }), ...(item.link && { link: item.link }) }));
     if (unlisted.length) parts.push({ line: lines.at(-1) });
     return { answerBlock: block, parts, ...(more && { otherParts: others, more: { link: result.wireUrl, groups: all } }), ...(paged && { pages: paged }), pagedOverview: compact, mustContain: [...new Set(mustContain)].map(text => changed.get(text) ?? text) };
 }

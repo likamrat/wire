@@ -404,7 +404,8 @@ test("a failed call's position in a request uses only its linked prompt and reco
         assert.match(sent.opening, /started 2\.325 s.*ended 5\.157 s.*prompt/i);
         assert.match(sent.opening, /exact.*not recorded/i);
         assert.equal(sent.closingSentence, sent.opening);
-        assert.match(sent.failureContext, /workiq-fetch.*calendarView.*03\.475.*06\.307.*returned entry.*503.*Calendar is busy.*repeat only this lookup/is);
+        assert.match(sent.failureContext, /workiq-fetch.*calendarView.*03\.475.*06\.307.*returned entry.*503.*Calendar is busy.*Lookup only/is);
+        assert.doesNotMatch(sent.failureContext, /repeat only this lookup/i);
         assert.match(sent.failureContext, /prompt.*01\.150/i);
         assert.ok(sent.failureContext.includes(support) && sent.failureContext.includes(card.interactionBookmark));
         assert.match(sent.failureContext, /Calendar lookup/);

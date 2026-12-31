@@ -826,6 +826,7 @@ export function createRecordedResults({ screen = false } = {}) {
     // A failure's kind where the card and reader name it: said to be WIRE's name for it, without the status, which is the record's.
     function failureLabel({ kind, title }) { return kind === "unknown" ? title : `WIRE calls this ${title.replace(/ \(HTTP \d{3}\)$/, "")}`; }
     function failureKindTitle(kind) { return Object.hasOwn(failureKindTitles, kind) ? failureKindTitles[kind] : null; }
+    function failureLimit(kind) { return kind === "access" ? "The error doesn’t say which permission was missing." : null; }
     // One failed call's place in "Why calls failed" and every failure reader: its kind, the row's words, and the code or
     // status it recorded as the person reads it. A missing reason is named by why it's missing, never guessed.
     function failureClass(call) {
@@ -981,9 +982,6 @@ export function createRecordedResults({ screen = false } = {}) {
         }[kind];
         const step = call.advice?.support ? supportStep(call, reference, kind === "timeout" && following, calls) : [before, repeatSentence[repeatOf(call)], following].filter(Boolean).join(" ");
         const end = /[.!?]”?$/.test(reported) ? "" : ".";
-        // What the record can't show, only where it changes what to do next; otherwise nothing.
-        const unknown = kind !== "access" ? null
-            : `The error doesn’t say which permission was missing${asked === "item" && !call.advice?.support ? ", so ask for access to the item itself" : ""}.`;
         const quote = reported.startsWith(`${subject} reported “`) || first && !ownWords && !returnedReport ? quoted : null;
         const also = (ownWords ? missingRest(words[0]) + (words.length > 1 && saidElsewhere(words) ? ` ${saidElsewhere(words)}` : "") : "")
             + [!first && gapsOf(call, true), gapsOf(call, false)].filter(Boolean).map(text => ` ${text}`).join("")
@@ -993,7 +991,7 @@ export function createRecordedResults({ screen = false } = {}) {
         const line = quote && (ownWords || words.length === 1) ? `${quoteOwner || `${subject}: `}“${quote}”${ownWords ? also : missingRest(words[0])}` : reported + end + also;
         return { kind, title, step, line, quote, quoteOwner, refs, basis,
             status, codes: [...new Set([...codes, ...entryCodes])], requestId: reference ?? null, also,
-            reported: reported + end + also, meaning, unknown, why: `${reported}${end}${also} ${meaning}` };
+            reported: reported + end + also, meaning, unknown: failureLimit(kind), why: `${reported}${end}${also} ${meaning}` };
     }
     // Failures whose reason WIRE didn't keep, and failures whose recorded reason it can explain or at least quote.
     function failureMessage(call, name = "This call", calls = 1) {
@@ -1420,5 +1418,5 @@ export function createRecordedResults({ screen = false } = {}) {
             // With no words anywhere, the call's own error text that WIRE left out says why, or else its result's.
             messageStatus: !message && !elsewhere.some(word => word.text) && keptWords(call).find(word => word.gap && !word.entry)?.gap || (diagnostic?.status ?? evidence.messageStatus ?? null), codeRecorded: codes.length > 0, summary };
     }
-    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failedStep, failureClass, failureKindTitle, failureLabel, runCompletion, failureFacts, failureInsights, keptWords, groupCall, repeatOf, repeatSentence, stoppedStep, missingResultKind, missingResultReason, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
+    return { labels, icon, selection, filterValue, summarize, valid, entries, countedExecution, toolCardOutcome, failureReason, recordedFailure, failureGuide, failedStep, failureClass, failureKindTitle, failureLimit, failureLabel, runCompletion, failureFacts, failureInsights, keptWords, groupCall, repeatOf, repeatSentence, stoppedStep, missingResultKind, missingResultReason, historyCheck, checkRejection, unreadableReasons, failureMessage, recordedCallCause, diagnosticDetails, resultDetails, explainedEntries, callLabel, callGroupLabel, callReasonItems, cardIssues, entryCue, callOperation, returnedErrorGroups, returnedCoverage, interpretation, interpretationItems, validateInterpretation, unit, columnUnit, canInspect, countLabel, heading, outcomeTitle, pathText, callPaths, returnedResult, returnedEntryLabel, returnedPath, inheritsCallService, layers: Object.keys(units) };
 }

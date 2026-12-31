@@ -5050,7 +5050,8 @@ test("a refusal WIRE kept a code for names that code, and says its text wasn't s
     const one = guide("wire_get_interaction", {}, { interactionId: "s-2", request: "\"Open the file\" · written by you", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
         failureFacts: { failures: [entry] }, calls: [{ toolCallId: "c-2", outcome: "failure", failure: { codes: ["accessDenied"], summary: "Recorded error code accessDenied.", requestId, message: null, messageStatus: "text-excluded" } }] });
     assert.deepEqual([one.parts[0].recorded, one.parts[0].note], ["Recorded error code accessDenied.", "The error text wasn't saved."], "one request's failure says what WIRE recorded and why there's no text");
-    assert.match(one.parts[0].nextStep, new RegExp(`Work IQ request ID for support: ${requestId}\\.$`), "and Work IQ's request ID from its call");
+    assert.match(one.parts[0].line, new RegExp(`Work IQ request ID for support: ${requestId}\\.$`, "m"), "and Work IQ's request ID from its call");
+    assert.equal(one.parts[0].nextStep, undefined);
     assert.doesNotMatch(one.answerBlock, /no message recorded/);
     const older = guide("wire_get_interaction", {}, { interactionId: "s-2", evidenceUrl: "http://127.0.0.1:4000/request?record=z",
         failureFacts: { failures: [{ ...entry, codes: [], status: 404, messageStatus: "not-supplied" }] } });
