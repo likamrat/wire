@@ -68,7 +68,7 @@ function suggestionSummary(suggestions, replies) {
 }
 // After a result with failure lines: each line goes into the reply whole, whatever the question and whichever agent answers.
 export const PARTS_WHOLE = "Every entry in `parts` (and `otherParts`) is one failure group's bullet: copy each one into the reply whole, exactly as given, its indented lines kept under it, with the summary lines the result gives (its `whereLine`, the share of failures by tool, written whole) in `answer`'s order. "
-    + "Keep what a line holds, such as its share of the failed calls, what was asked, who wrote it, the model, the chat, recorded call times, request IDs, the step or the link; never replace it with a shorter bullet of your own (a tool, an error and a step), and never drop or reword part of it, the share included. Keep asked, started and ended distinct. Neither boundary establishes the failure instant.";
+    + "Keep what a line holds, such as its share of the failed calls, what was asked, who wrote it, the model, the chat, recorded call times, request IDs, repeat risk or link; never replace it with a shorter bullet of your own, and never drop or reword part of it, the share included. Keep asked, started and ended distinct. Neither boundary establishes the failure instant.";
 // A turn that ended with no message the user can see (the answer only in the closing summary): the plugin's stop hook
 // (hooks/post-answer.*) sends this once, so the agent continues and posts it; nothing is refused. It arrives as a user message.
 export const UNPOSTED = routesFile.unposted;
@@ -86,7 +86,7 @@ export const ANSWER_IN_REPLY = "About answers from WIRE's tools in this chat: se
     + "however short the question. Send it with no tool call in the same response. Only a question asked as yes or no starts with the block's Yes or No; any other question (what, how much, which, show, write) never opens with Yes, No or \"No:\", but with what was asked for. Every link the block has stays a link in the reply. "
     + "State only shares and rates WIRE gave (its `say` phrases and ready text), labelled as WIRE labels them; never work out a share of your own. Each is percentage first with the count in parentheses (\"65% (13 of 20)\"), never the count first, and never a count of failures without its rate (\"18 calls failed\"). "
     + "The answer is for the user, not a check of WIRE: never ask them to log, file or report a WIRE bug, no line about what wasn't applied, filtered, checked or compared (never \"WIRE didn't compare this with…\"), nothing about a chart you don't draw, and each caveat said once; when two WIRE figures disagree, give WIRE's figures and say plainly which ones differ. "
-    + "For follow-up advice, keep each relevant Work IQ failure's own action, conditions, support ID and evidence link. The local link is for the reader, not for support. Address the person directly. A count of calls is not a count of requests. "
+    + "For follow-up advice, keep each relevant Work IQ failure's risk, conditions, support ID and evidence link. The local link is for the reader, not for support. Address the person directly. A count of calls is not a count of requests. "
     + "In autopilot, task_complete comes on the next turn with one sentence: the main finding, as one WIRE figure states it (never one group's tool with another's reason; \"most\" only past half). "
     + SAVED_TRUSTED + "\n\n" + SHARED_RULES;
 // A question asked with no agent picked that WIRE answers: where the user has seen some text (WIRE's Search), or anything about
@@ -511,7 +511,7 @@ export function createCompletionGuard() {
                         pending = DECK_TURN;
                     }
                     // Failure lines are each a whole record (what was asked, who wrote it, the model, the chat, the call times, the
-                    // request IDs, the step and the link): said every time, so no short bullets of the agent's own stand in for them.
+                    // request IDs, repeat risk and link): said every time, so no short bullets of the agent's own stand in for them.
                     if (Array.isArray(sent?.parts) && sent.parts.some(part => part?.line)) pending = `${pending} ${PARTS_WHOLE}`;
                 }
             }

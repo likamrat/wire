@@ -1,6 +1,6 @@
 # Recorded failure reasons and next steps
 
-Match on what WIRE recorded (`httpStatus`, `failure.signal`, `failure.code`, `failure.message`, or the same fields in `failureFacts`). Quote the message; don't paraphrase it into a different cause. "Likely meaning" is a starting point: check it against the request, the timing and similar calls before you rely on it. WIRE's supplied step comes first: it says when repeating isn't safe. A recorded "try again" is evidence, not permission.
+Match on what WIRE recorded (`httpStatus`, `failure.signal`, `failure.code`, `failure.message`, or the same fields in `failureFacts`). Quote the message; don't paraphrase it into a different cause. "Likely meaning" is a starting point: check it against the request, the timing and similar calls before you rely on it. Only consider repeating a lookup alone. A recorded "try again" is evidence, not permission.
 
 | Recorded evidence | Likely meaning | Suggest |
 |---|---|---|

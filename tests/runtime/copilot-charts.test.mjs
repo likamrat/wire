@@ -1509,7 +1509,7 @@ test("timed repeats identify the recorded runs, not the next displayed row or a 
     assert.equal(fitted.ready.match(/First match that completed:/g)?.length, 8);
 });
 
-test("a single failure keeps an entry's diagnosis and advice separate from the call's own evidence", async () => {
+test("a single failure keeps an entry's diagnosis separate from the call's own evidence", async () => {
     const { buildActivityAnalytics, buildRequestActivity } = await import("../../lib/activity-analytics.mjs");
     const { buildFailureFacts } = await import("../../lib/failure-facts.mjs");
     const bookmark = `interaction-bookmark-v2-${"a".repeat(32)}`;
@@ -1553,8 +1553,8 @@ test("a single failure keeps an entry's diagnosis and advice separate from the c
             guard.assistantMessage(line);
             const summary = diagnostic ? "Done." : "The whole call had the same error as the entry.";
             assert.equal(guard.preToolUse({ toolName: "task_complete", toolArgs: { summary } })?.modifiedArgs.summary, closingSentence);
-            assert.equal(line.includes(diagnostic ? "Sign in to Work IQ again in Copilot." : "Check the affected entry in WIRE. Ask Copilot to repeat only this lookup, not the whole request."), lookup);
-            if (!lookup) assert.doesNotMatch(line, /What you can do:/);
+            assert.match(line, /Lookup only\. The request may include other actions\./);
+            assert.doesNotMatch(line, /What you can do:|Next step:|Sign in to Work IQ|Check the affected entry|Ask Copilot to repeat/);
             answers.push({ line, closingSentence });
         }
         snapshot.requestActivity["reported-api"] = [];
@@ -2282,7 +2282,8 @@ test("where and version questions name each failure once under its reason; anyth
         assert.ok(short && !sent.parts && !sent.groups && !sent.continueWith, "one complete result, with no second copy of the failures");
         for (let i = 0; i < count; i++) { assert.equal(times(text, `**workiq-fetch /p${i}, Dec 11**`), 1); assert.equal(times(text, card(i)), 1, "every card is linked once"); }
         for (const i of [0, 1, 2]) assert.equal(times(text, `"Invented reason ${i}."`), 1, "each recorded error is said once");
-        assert.equal(times(text, "What you can do:"), 3, "each distinct step is given once, under its reason");
+        assert.equal(times(text, "Lookup only. The request may include other actions."), 3, "each reason carries its repeat risk");
+        assert.doesNotMatch(text, /What you can do:|Ask Copilot to repeat/);
         assert.doesNotMatch(text, /Private prompt|\) of failures$|started Dec/m);
     }
     // One group of six calls keeps every card and every request ID.
@@ -2290,10 +2291,10 @@ test("where and version questions name each failure once under its reason; anyth
     const grouped = await find(six, { asked: ["overview"] });
     assert.ok(grouped.short);
     for (const row of six) { const i = row.scenarioId.slice(1); assert.equal(times(grouped.text, card(i)), 1); assert.equal(times(grouped.text, id(i)), 1); }
-    // Different errors with one next step: the step is given once and says which errors it covers.
+    // The same kind and repeat risk never merge different recorded errors.
     const errors = await find(several(12).filter((_row, i) => i % 3 === 1).map((row, i) => ({ ...row, failureReading: { ...row.failureReading, message: `Invented detail ${i}.` } })), { asked: ["overview"] });
-    assert.equal(times(errors.text, "What you can do"), 1);
-    assert.match(errors.text, /What you can do about this and the 3 errors above: Ask Copilot to repeat only this lookup/);
+    assert.equal(errors.sent.failuresByReason.length, 4);
+    for (let i = 0; i < 4; i++) assert.equal(times(errors.text, `"Invented detail ${i}."`), 1);
     // Different days, and an ID only one call recorded: each stays beside its own card.
     const spread = await find([failure(1, { endpoint: { path: "/same" }, failureReading: { status: 500, message: "Invented reason 1." } }),
         failure(4, { endpoint: { path: "/same" }, failureCode: undefined, startedAt: "2026-12-12T10:00:00Z", endedAt: "2026-12-12T10:00:05Z", failureReading: { status: 500, message: "Invented reason 1.", requestId: id(4) } })], { asked: ["overview"] });
@@ -2315,12 +2316,12 @@ test("where and version questions name each failure once under its reason; anyth
     // Several calls behind one operation keep their share when the list above doesn't give it.
     const partly = await find([failure(1, { endpoint: { path: "/same" } }), failure(4, { endpoint: { path: "/same" } }), failure(7)], { asked: ["overview"] });
     assert.match(partly.text, /\/same, Dec 11 \(66\.7%, 2 of 3 failed calls\)\*\*/);
-    // WIRE's note stays with the step it belongs to. One error that needs two different steps keeps the full record.
+    // WIRE's note stays with its reason. Different limits require the full record.
     const note = "It doesn't show whether the change was made before the wait ended, so check the item before asking again.";
     const waited = (i, tool, limit) => failure(i, { tool, failureReason: "timeout", failureTitle: "Timed out", failureCode: undefined, failureReading: { status: 504, message: "Timed out." }, ...(limit && { limit: note }) });
     const changes = await find([waited(0, "workiq-create_entity", true), waited(1, "workiq-update_entity", true)], { asked: ["overview"] });
     assert.ok(changes.short);
-    assert.match(changes.text, new RegExp(`What you can do: [^\\n]*${note}`));
+    assert.doesNotMatch(changes.text, /What you can do:/);
     assert.equal(times(changes.text, note), 1);
     for (const requestId of [undefined, id(0)]) { const [change, read] = [waited(0, "workiq-create_entity", true), waited(1, "workiq-fetch")];
         assert.equal((await find([{ ...change, failureReading: { ...change.failureReading, ...(requestId && { requestId }) } }, read], { asked: ["overview"] })).short, false); }
@@ -2338,7 +2339,7 @@ test("where and version questions name each failure once under its reason; anyth
     for (const asked of [["overview", "one"], ["overview", "list"], ["overview", "report"], ["requestId"], ["requestId", "code"], ["list"], ["errors"], undefined]) {
         const { short, text } = await find(several(4), asked && { asked });
         assert.equal(short, false, String(asked));
-        assert.match(text, /Invented reason 0\..*What you can do:.*Private prompt s0/s);
+        assert.match(text, /Invented reason 0\..*Lookup only\. The request may include other actions\..*Private prompt s0/s);
     }
     const three = (await find(several(3), { asked: ["list"] })).text;
     assert.match(three, /Service error 33\.3% \(1.*Invented reason 1\./s);
@@ -2350,10 +2351,10 @@ test("where and version questions name each failure once under its reason; anyth
     const versions = (await query(several(4), { asked: ["version", "breakdown"], groupBy: "tool", ...failuresOnly })).text;
     assert.match(versions, /\/p0, Dec 11\*\* · Copilot at chat start: 1\.0\.0 · \[Open in WIRE\]/);
     assert.match(versions, /\/p1, Dec 11\*\* · Copilot at chat start: 2\.0\.0 · \[Open in WIRE\]\([^)]+\) · WIRE: Service error; error code InternalError, HTTP 500, "Invented reason 1\."/);
-    assert.doesNotMatch(versions, /Private prompt|What you can do|not a mapping/);
+    assert.doesNotMatch(versions, /Private prompt|What you can do|not a mapping|Lookup only|may already have been sent or changed|Work IQ request ID/);
     const both = (await query(several(4), { asked: ["version", "failures"], groupBy: "tool", ...failuresOnly })).text;
     for (const i of [1, 2]) assert.equal(times(both, id(i)), 1, "asked about the failures too, their request IDs stay");
-    assert.equal(times(both, "reconnect Work IQ in Copilot"), 1, "and so does each next step");
+    assert.equal(times(both, "Lookup only. The request may include other actions."), 3);
     // A long daily breakdown leaves no room for the list: the form that is cut to fit, never a result too long to read.
     const daily = Array.from({ length: 36 }, (_, i) => failure(i, { tool: "workiq-fetch", failureReason: "service", failureTitle: "Service error", failureReading: { status: 500, message: "Invented reason." } }));
     const days = Array.from({ length: 52 }, (_, i) => new Date(Date.UTC(2026, 9, 25 + i)).toISOString().slice(0, 10));
@@ -2369,7 +2370,8 @@ test("where and version questions name each failure once under its reason; anyth
     assert.match((await query(same, { asked: ["version"], groupBy: "tool", ...failuresOnly })).text, /Private prompt s0[^\n]*1\.0\.0[^]*Private prompt s3[^\n]*2\.0\.0/);
     const byTool = await query(several(4), { asked: ["breakdown", "failures"], groupBy: "tool" });
     assert.match(byTool.text, /\/p1, Dec 11\*\* · Work IQ request ID 00000000-0000-4000-8000-000000000001 \[Open in WIRE\]/);
-    assert.equal(times(byTool.text, "reconnect Work IQ in Copilot"), 1);
+    assert.equal(times(byTool.text, "Lookup only. The request may include other actions."), 3);
+    assert.doesNotMatch(byTool.text, /reconnect Work IQ|What you can do/);
     assert.doesNotMatch(byTool.sent, /Private prompt/, "nor in the data beside the answer");
     assert.match((await query(several(4), { groupBy: "tool" })).text, /Private prompt s0/, "nothing declared keeps the full record");
 });
@@ -2449,7 +2451,7 @@ test("asked which services were behind the failures, each failure listed names i
         const input = calendarWeek(tool, { from: "2026-12-11", to: "2026-12-12", ...(tool === "wire_query" && { groupBy: "workload" }), asked: ["breakdown", "failures"], ...fields }, "Which services were behind my failures, and what should I do about each one?", source);
         const { textResultForLlm: text } = await toolResult(tool, input, () => tool === "wire_query" ? source.query(input) : source.findFailures(input)), list = text.split("**Why calls failed:**")[1]?.split("\n\n")[0] ?? "";
         // What stands between each failure's name and its error, without the links.
-        return { text, labels: list.split("\n").filter(line => /^ *- \*\*/.test(line) && !line.includes("What you can do")).map(line => line.replace(/^.*?\*\* · /, "").replace(/ · (?:WIRE: )?Service error.*$/, "").replace(/\]\([^)]*\)/g, "]")) };
+        return { text, labels: list.split("\n").filter(line => /^ *- \*\*/.test(line)).map(line => line.replace(/^.*?\*\* · /, "").replace(/ · (?:WIRE: )?Service error.*$/, "").replace(/\]\([^)]*\)/g, "]")) };
     };
     const explained = "Discovery (finds available API paths, schemas or agents; it does not run the data operation)", worked = { workload: "Teams", tool: "workiq-fetch", outcome: "success" };
     const several = [failed("Mail", "One."), failed("Discovery", "Two."), failed("Discovery", "Three."), failed("Unknown", "Four."), worked];
@@ -2479,7 +2481,7 @@ test("asked which services were behind the failures, each failure listed names i
     const seen = new Set();
     for (let pad = 0; pad < 1_600; pad += 10) {
         const { text, labels } = await read(several.map(row => ({ ...row, pad }))), named = labels.filter(label => /^(?:Mail|Discovery|Unidentified)/.test(label)).length;
-        if (!text.includes("What you can do about this and the 3 errors above")) continue;
+        if (labels.length !== 4 || !text.includes("Something may already have been sent or changed.")) continue;
         assert.ok([0, 4].includes(named)); seen.add(named);
     }
     assert.deepEqual([...seen], [4, 0]);

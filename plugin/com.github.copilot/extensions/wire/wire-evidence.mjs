@@ -1605,9 +1605,10 @@ function kindsOf(groups, data, origin, full = 10, { hiding = false, moved = full
     const named = groups.map(({ callIds: _callIds, members = [], requestBrief: _brief, ...group }) => {
         const key = members.map(call => ref(call.interactionId, call.toolCallId)).find(item => facts.has(item));
         const entry = key ? facts.get(key) : null;
-        // The note a call's own words about support go with, when any call here has some: it adds no step of its own.
-        const pointed = members.filter(call => call[ADVICE]?.support).map(call => facts.get(ref(call.interactionId, call.toolCallId))).find(Boolean), limit = (pointed ?? entry)?.limit;
-        if (entry?.kind && limit && (pointed || !meanings[entry.kind])) meanings[entry.kind] = limit;
+        for (const call of members) {
+            const fact = facts.get(ref(call.interactionId, call.toolCallId));
+            if (fact?.kind && fact.limit) meanings[fact.kind] ??= fact.limit;
+        }
         // A group from one request also carries that request's share of calls that completed, its card and its link. A group from
         // several requests never carries one request's sentences or card.
         const single = members.length && new Set(members.map(call => call.interactionId)).size === 1;
@@ -2453,8 +2454,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             const listed = list => list.map((group, i) => split?.fresh?.has(i) === false ? { ...group, [asBefore]: true } : group);
             const groups = listed(requestsOnce(snapshot, own, overviewAsked && !details && !reportAsked)), seen = { snapshot, groups };
             const size = value => Buffer.byteLength(JSON.stringify(value ?? []));
-            // A group in brief becomes one ready line: its data plus its step and labels.
-            // A group's line adds its heading, share and step to its data.
+            // A group's line adds its heading, share and repeat risk to its data.
             // With details (a report), fewer groups in full, so per-call details fit too.
             let grouped = kindsOf(groups, snapshot.data, snapshot.origin, details ? 3 : 7, { hiding });
             // A report's findings stand in for the groups' data, each on the same page as its group's line.

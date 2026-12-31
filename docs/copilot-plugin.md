@@ -432,12 +432,12 @@ still collects to narrow the results.
   have returned partial results or have no recorded result. Look for how they
   went, such as **all 3 succeeded**. With no calls, there's no failure rate.
 - **Short and full failure lists.** A short list, such as the answer to "Where
-  do my failures come from?", can give each recorded error and next step
+  do my failures come from?", can give each recorded error
   once. The failures it covers follow, each with its tool, day and link. If
   you ask which services were behind them, the list can name those too. In a
   full list, each failure leads with its operation, status, recorded reason
-  (or why the text is missing) and link, then how the other calls went and
-  what to do next. Ask for the details of each failure to get the full list.
+  (or why the text is missing) and link, then how the other calls went.
+  Ask for the details of each failure to get the full list.
   Different errors stay separate even if they share a status.
   When a failed call has no error text of its own, the answer gives what its
   returned entries recorded and says the error is theirs. **See entries in
@@ -448,9 +448,10 @@ still collects to narrow the results.
   completed started, and how the request ended, or that WIRE can't tell. If a
   request failed in many ways, the last line says how many reasons aren't
   listed and links to the card.
-- **Asking again.** Each failure's next step says whether to repeat only a
-  lookup or to check first that nothing was sent or changed. If the error
-  mentions contacting support, the step points to those words first. See
+- **Asking again.** WIRE distinguishes a lookup from a call that might
+  already have sent or changed something. Even if the failed call was a
+  lookup, the request may include other actions. Ask the agent what to do
+  next. Its advice is separate from the recorded error. See
   [Failed calls and returned entries](user-guide.md#failed-calls-and-returned-entries).
 - **One service or chat.** Ask "Break down my Teams calls by tool." For one
   chat, open an interaction from it in the WIRE panel and ask "Break down

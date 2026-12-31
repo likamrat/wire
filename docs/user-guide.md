@@ -251,7 +251,7 @@ For a request with failed calls, the reader shows:
 
   A failed lookup that returned entries can show their errors without **What
   you can do**. To get a next step, open the interaction in the WIRE panel and
-  ask "Why did this fail?"
+  ask "Why did this fail, and what should I do next?"
 
   WIRE sees only the supported Work IQ calls it recorded. The same request may
   have done other work.
