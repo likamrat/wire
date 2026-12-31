@@ -444,6 +444,14 @@ still collects to narrow the results.
   WIRE** means the error is on the call's card: open the call to read it.
   Words kept in a detail of the error or in the call's result are quoted as
   theirs, not as the call's own message.
+- **Compare one failed call.** Ask "Which other calls had this error message?"
+  WIRE compares the calls' own messages across tools. If it kept only part
+  of an error or hid identifying details, only the visible words can match.
+  A missing message doesn't count as a match or a difference. Two calls can
+  share an HTTP status, code, signal or failure category and still say
+  different things. Errors on returned entries stay separate. Even identical
+  messages don't prove a common cause. If WIRE can't compare the errors, the
+  agent can still show how other calls to the same tool and operation went.
 - **One request.** "Why did this fail?" also says when a later matching call that
   completed started, and how the request ended, or that WIRE can't tell. If a
   request failed in many ways, the last line says how many reasons aren't

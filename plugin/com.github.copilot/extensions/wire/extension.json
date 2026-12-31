@@ -466,7 +466,7 @@
         {
             "name": "wire_compare_call",
             "title": "Compare a Work IQ call",
-            "description": "First load the wire-diagnostic skill, without a message about it. Compare one recorded Work IQ tool call with others: how often the same tool and operation succeeded or failed, recent examples of each, and other calls that failed for the same recorded reason. Covers all recorded activity unless a period is given. Read-only.",
+            "description": "First load the wire-diagnostic skill, without a message about it. Compare a recorded Work IQ call: outcomes and recent examples for the same tool and operation, plus which failure messages and other facts agree, differ or are unavailable across tools. All visible activity unless a period is given. Read-only.",
             "parameters": {
                 "type": "object",
                 "additionalProperties": false,

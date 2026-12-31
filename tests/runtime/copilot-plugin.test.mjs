@@ -2238,7 +2238,7 @@ test("WIRE agent tools report WIRE's counts and recorded reasons, with only a sh
 
         const comparison = await wire.evidence.compareCall({ interactionId: "s-2" });
         assert.deepEqual(comparison.sameOperation.outcomes, { failure: 1, success: 1 });
-        assert.equal(comparison.sameFailureReason.count, 1);
+        assert.match(comparison.failureComparison.unavailable, /WIRE/, "an older snapshot cannot establish which failures agree");
         assert.doesNotMatch(JSON.stringify(await wire.evidence.getInteraction({ interactionId: "s-1" })), /private ending/);
         assert.match((await wire.evidence.promptText({ interactionId: "s-1" })).prompt.text, /private ending$/);
         await assert.rejects(wire.evidence.getInteraction({ interactionId: "missing" }), { code: "interaction_not_found" });
@@ -2461,7 +2461,8 @@ test("interactions hidden in WIRE never reach the agent, and no count lets anyon
             () => wire.evidence.compareCall({ interactionId: "s-2" })]) await assert.rejects(read(), { code: "interaction_hidden" });
         const comparison = await wire.evidence.compareCall({ interactionId: "s-1" });
         assert.deepEqual(comparison.sameOperation.outcomes, { success: 1 }, "counts and examples both leave the hidden call out");
-        assert.equal(comparison.sameFailureReason.count, 0);
+        assert.match(comparison.failureComparison.unavailable, /WIRE/);
+        assert.doesNotMatch(JSON.stringify(comparison), /s-2|c-2/);
         // A card hidden elsewhere changes every answer the same way, so the note never says where hidden activity is.
         state = { refs: new Set([cardRef("s-99")]), unknown: false };
         const elsewhere = await wire.evidence.findFailures({ days: 7, details: true });

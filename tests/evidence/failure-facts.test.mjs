@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { buildFailureFacts, shownFailureFacts } from "../../lib/failure-facts.mjs";
+import { buildFailureComparison, buildFailureFacts, shownFailureFacts } from "../../lib/failure-facts.mjs";
+import { buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
+import { validateAnalyticsInput } from "../../lib/analytics-input.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
 import { fixture, privateFixture } from "../support/helpers.mjs";
 import { callAdvice } from "../../lib/call-advice.mjs";
@@ -252,6 +254,144 @@ function attempt(name, second, error, change = {}) {
     return { ...call(`${name}-${second}`, `workiq-${name}`, new Date(Date.UTC(2026, 11, 20, 18, 0, second)).toISOString(), 2000, error && failureMetadata({ success: false, error }), requestArgs),
         requestedApiPath: Object.values(requestArgs).flat().find(value => String(value).startsWith("/")) ?? null, ...change };
 }
+
+// Serve the filtered WIRE projection in memory, including a round trip through JSON.
+function comparisonReader(requests, { hidden = [], unknown = false, aliases = [], older = false } = {}) {
+    const scenarios = requests.map((calls, index) => ({ ...chat(`r${index}`, `chat-${index}`, calls),
+        interactionBookmark: `interaction-bookmark-v1-${String(index).padStart(32, "a")}`, cardVisibilityRef: `card-${String(index).padStart(32, "0")}` }));
+    return createWireEvidence({ findWire: async () => ({ origin: "http://wire.invalid" }), timeContext: () => ({ timeZone: "UTC", locale: "en-US" }),
+        hiddenCards: () => ({ refs: new Set(hidden.map(index => scenarios[index].cardVisibilityRef)), unknown }),
+        fetchImpl: async (url, options) => {
+            if (url.endsWith("/api/session")) return Response.json({ capability: "a".repeat(64) });
+            if (!url.endsWith("/api/snapshot")) return Response.json({});
+            const { compareCall, ...input } = JSON.parse(options.body);
+            if (older && compareCall) return Response.json({ error: "Invalid analytics filters." }, { status: 400 });
+            const analytics = buildActivityAnalytics(scenarios, validateAnalyticsInput(input));
+            return Response.json({ scenarios, analytics, exportCatalog: { requests: aliases },
+                ...(compareCall && { failureComparison: buildFailureComparison(analytics.calls, scenarios, compareCall) }) });
+        } });
+}
+
+test("single-call comparison separates contrary messages and missing text from shared status, preserving visible text across tools", async () => {
+    const failure = { code: "Alpha", statusCode: 409, message: "Permission denied for invented folder." };
+    const first = attempt("fetch", 0, failure), crossTool = attempt("ask", 1, { ...failure, code: "Beta" });
+    crossTool.failureEvidence.messageSignal = null;
+    const redacted = attempt("fetch", 2, failure);
+    redacted.failureEvidence.diagnostic.status = "redacted";
+    const different = attempt("fetch", 3, { code: "Beta", statusCode: 409, message: "Invalid parameter." });
+    const missing = attempt("fetch", 4, { statusCode: 409 });
+    const evidence = comparisonReader([[first, attempt("fetch", 5, null)], [crossTool], [redacted], [different], [missing]]);
+    const compare = interactionId => evidence.compareCall({ interactionId });
+    const one = await compare("r0"), other = await compare("r1");
+    const members = result => result.failureComparison.groups.filter(group => group.evidence.callMessage.startsWith("same"))
+        .flatMap(group => group.recent.map(call => call.toolCallId)).sort();
+    assert.deepEqual(members(other), ["fetch-0", "fetch-2"]);
+    assert.deepEqual(members(one), ["ask-1", "fetch-2"]);
+    assert.deepEqual(one.sameOperation.outcomes, { failure: 3, success: 1 });
+    assert.equal(one.call.toolCallId, "fetch-0");
+    const { byField, groups } = one.failureComparison;
+    assert.deepEqual(byField.callMessage, { sameRecordedText: 1, sameVisibleTextOnly: 1, differentVisibleText: 1, unavailable: 1 });
+    const fact = id => groups.find(group => group.recent?.some(call => call.toolCallId === id)).evidence;
+    assert.equal(fact("fetch-3").httpStatus, "same");
+    assert.equal(fact("fetch-3").callMessage, "differentVisibleText");
+    assert.equal(fact("fetch-3").codes, "different");
+    assert.equal(fact("fetch-3").callKind, "different");
+    assert.equal(fact("fetch-4").callMessage, "unavailable");
+    assert.equal(fact("fetch-2").otherCallMessageStatus, "redacted");
+    assert.equal(fact("ask-1").signal, "unavailable");
+    assert.equal(fact("ask-1").codes, "different");
+    assert.equal((await evidence.compareCall({ interactionId: "r0", toolCallId: "fetch-5" })).failureComparison, null);
+});
+
+test("single-call comparison limits agreements to their owner and never bridges calls through a third failure", async () => {
+    const entry = message => ({ index: 0, statusCode: 403, errorDiagnostic: { version: 1, source: "result-error", status: "recorded", message } });
+    const a = attempt("fetch", 1, { code: "Invented" }, { apiResults: [entry("Access denied for folder.")] });
+    const b = attempt("fetch", 2, { code: "Invented", statusCode: 409 }, { apiResults: [entry("Item locked.")] });
+    const c = attempt("fetch", 3, { statusCode: 409 }, { apiResults: [entry("Access denied for folder.")] });
+    const evidence = comparisonReader([[a, b, c, attempt("fetch", 4, { statusCode: 409 })]]);
+    const { failureComparison, sameFailureReason } = await evidence.compareCall({ interactionId: "r0", toolCallId: "fetch-1" });
+    assert.equal(sameFailureReason, undefined);
+    assert.deepEqual(failureComparison.byField.callMessage, { unavailable: 3 });
+    assert.deepEqual(failureComparison.groups.flatMap(group => group.recent.map(call => call.toolCallId)).sort(), ["fetch-2", "fetch-3"]);
+    const facts = id => failureComparison.groups.find(group => group.recent.some(call => call.toolCallId === id)).evidence;
+    assert.equal(facts("fetch-2").codes, "same");
+    assert.equal(facts("fetch-2").returnedEntryMessages, "differentVisibleValues");
+    assert.equal(facts("fetch-3").codes, "unavailable");
+    assert.equal(facts("fetch-3").httpStatus, "unavailable");
+    assert.equal(facts("fetch-3").returnedEntryMessages, "sameVisibleValues");
+    assert.equal(facts("fetch-3").returnedEntryKind, "same");
+    assert.equal(facts("fetch-3").callKind, undefined);
+});
+
+test("single-call comparison distinguishes missing and partial call text without borrowing a detail or a result", async () => {
+    const text = "An invented reason.", statusCode = 412;
+    const first = attempt("fetch", 0, { statusCode, message: text });
+    const partial = attempt("fetch", 1, { statusCode, message: text, details: [{ message: "x".repeat(8192) }] });
+    const detail = attempt("fetch", 2, { statusCode, details: [{ message: text }] });
+    const result = attempt("fetch", 3, { statusCode }, { resultEvidence: { version: 1, diagnostic: {
+        version: 1, source: "result-error", status: "recorded", message: text } } });
+    const withheld = attempt("fetch", 4, { statusCode });
+    withheld.failureEvidence.diagnostic.status = "sensitive-excluded";
+    const evidence = comparisonReader([[first, partial, detail, result, withheld]]);
+    const { failureComparison: comparison } = await evidence.compareCall({ interactionId: "r0" });
+    assert.deepEqual(comparison.byField.callMessage, { sameVisibleTextOnly: 1, unavailable: 3 });
+    assert.equal(comparison.byField.otherCallMessageStatus.partial, 1);
+    assert.equal(comparison.byField.otherCallMessageStatus["sensitive-excluded"], 1);
+    assert.deepEqual(comparison.groups.find(group => group.evidence.callMessage === "sameVisibleTextOnly").recent.map(call => call.toolCallId), ["fetch-1"]);
+    const reverse = await evidence.compareCall({ interactionId: "r0", toolCallId: "fetch-1" });
+    assert.equal(reverse.failureComparison.targetCallMessageStatus, "partial");
+    assert.deepEqual(reverse.failureComparison.byField.callMessage, comparison.byField.callMessage);
+});
+
+test("single-call comparison does not count missing reasons or generic markers as shared evidence", async () => {
+    const calls = ["not-supplied", "size-excluded", "unsupported-format", "sensitive-excluded", "text-excluded"].map((messageStatus, index) =>
+        attempt("fetch", index, {}, { failureEvidence: { version: 1, reason: "error-details-excluded", messageStatus } }));
+    const evidence = comparisonReader([[...calls, attempt("ask", 6, { code: "failure", message: "failure" })]]);
+    const input = { interactionId: "r0", toolCallId: "fetch-0" };
+    const { failureComparison } = await evidence.compareCall(input);
+    assert.equal(failureComparison.targetCallMessageStatus, "not-supplied");
+    assert.deepEqual(failureComparison.byField.callMessage, { unavailable: 5 });
+    assert.deepEqual(failureComparison.byField.otherCallMessageStatus, {
+        "size-excluded": 1, "unsupported-format": 1, "sensitive-excluded": 1, "not-kept": 1, "not-recorded": 1 });
+    assert.deepEqual(failureComparison.groups, []);
+});
+
+test("single-call comparison counts before fitting examples and keeps each support reference with its own call", async () => {
+    const calls = Array.from({ length: 9 }, (_, i) => attempt("ask", i, { code: "Alpha", message: `The invented counter for example${i}@example.invalid stopped.`,
+        requestId: `11111111-2222-4333-8444-${String(i).padStart(12, "0")}` }));
+    const evidence = comparisonReader(calls.map(call => [call])), input = { interactionId: "r0" };
+    const { textResultForLlm } = await toolResult("wire_compare_call", input, () => evidence.compareCall(input));
+    const { failureComparison, call, sameOperation } = resultData(textResultForLlm);
+    assert.deepEqual(sameOperation.outcomes, { failure: 8 });
+    assert.deepEqual(failureComparison.byField.callMessage, { sameVisibleTextOnly: 8 });
+    const [group] = failureComparison.groups;
+    assert.equal(group.evidence.otherCallMessageStatus, "redacted");
+    assert.equal(group.count, 8);
+    assert.equal(group.recentLeftOut + group.recent.length, group.count);
+    assert.equal(call.failure.requestId, calls[0].failureEvidence.diagnostic.requestId);
+    assert.deepEqual(group.recent.map(item => [item.interactionId, item.toolCallId, item.requestId]),
+        calls.slice(-group.recent.length).reverse().map(item => [`r${item.toolCallId.slice(4)}`, item.toolCallId, item.failureEvidence.diagnostic.requestId]));
+    assert.ok(group.recent.every(item => item.evidenceUrl?.startsWith("http://wire.invalid/request?record=")));
+    assert.doesNotMatch(textResultForLlm, /sameFailureReason|SYNTHETIC_PRIVATE|same recorded reason/);
+});
+
+test("single-call comparison keeps scope and hidden aliases out of every count, and older WIRE can still compare operations", async () => {
+    const requests = [0, 1, 2, 3, -86400].map(second => [attempt("fetch", second, slow)]);
+    const input = { interactionId: "r0", from: "2026-12-20", to: "2026-12-20" };
+    const aliases = [{ scenarioId: "r1", aliases: ["r2"] }];
+    const reader = comparisonReader(requests, { hidden: [1], aliases });
+    await assert.rejects(reader.compareCall({ ...input, interactionId: "r2" }), { code: "interaction_hidden" });
+    await assert.rejects(comparisonReader(requests, { unknown: true }).compareCall(input), { code: "interaction_hidden" });
+    const result = await reader.compareCall(input);
+    assert.deepEqual(result.sameOperation.outcomes, { failure: 1 });
+    assert.doesNotMatch(JSON.stringify(result), /fetch-(1|2|-86400)"/);
+    assert.equal(result.failureComparison.otherFailedCalls, 1);
+    assert.deepEqual(result.failureComparison.groups[0].recent.map(call => call.toolCallId), ["fetch-3"]);
+    const older = await comparisonReader(requests, { older: true }).compareCall(input);
+    assert.deepEqual(older.sameOperation.outcomes, { failure: 3 });
+    assert.match(older.failureComparison.unavailable, /WIRE/);
+    assert.equal(older.failureComparison.otherFailedCalls, undefined);
+});
 // An invented chat's own record, read a page at a time the way the app gives it: every event names the one before it.
 function inventedChat() {
     const events = [], add = (type, data = {}, more = {}) => { events.push({ id: `event-${events.length}`, parentId: events.at(-1)?.id ?? null, type, data, ...more }); return events.at(-1); };

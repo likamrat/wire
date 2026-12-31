@@ -1475,14 +1475,36 @@ function groupChange(a, b) {
         largestDecline: pick(-1), largestRise: pick(1) };
 }
 
-// What made this call fail, as specifically as WIRE recorded it.
-function reasonKey(call) {
-    const failure = call.failure;
-    if (!failure) return null;
-    if (failure.signal) return `signal:${failure.signal}`;
-    if (call.httpStatus) return `http:${call.httpStatus}`;
-    if (failure.message) return `message:${failure.message}`;
-    return failure.codes?.length ? `code:${failure.codes.join(",")}` : null;
+// WIRE supplies the groups for this target. Only visible members can contribute a count or an example.
+function visibleFailureComparison(data, calls, target, hidden) {
+    if (target.outcome !== "failure") return null;
+    const { targetId, groups, targetCallMessageStatus, targetReturnedEntries, meaning } = data.failureComparison ?? {};
+    const rows = data.analytics.calls, unavailable = { unavailable: "WIRE didn’t provide a failure comparison for this call." };
+    if (!targetId || targetId !== rows[calls.indexOf(target)].id || !targetCallMessageStatus || !Array.isArray(groups)) return unavailable;
+    const visible = new Map();
+    calls.forEach((call, i) => {
+        if (call !== target && call.outcome === "failure" && !hidden.has(call.interactionId)) visible.set(rows[i].id, call);
+    });
+    const otherFailedCalls = visible.size, byField = {}, shown = [];
+    for (const { evidence, rowIds, examples } of groups) {
+        if (!evidence?.callMessage || !Array.isArray(rowIds)) return unavailable;
+        const members = [];
+        for (const id of rowIds) {
+            const call = visible.get(id);
+            if (visible.delete(id)) members.push(call);
+        }
+        if (!members.length) continue;
+        for (const [field, value] of Object.entries(evidence)) {
+            const counts = byField[field] ??= {};
+            counts[value] = (counts[value] ?? 0) + members.length;
+        }
+        if (examples) shown.push({ evidence, count: members.length,
+            recent: members.sort(newestFirst).slice(0, 5).map(({ interactionId, toolCallId, startedAt, started, tool, operation, failure, evidenceUrl }) =>
+                ({ interactionId, toolCallId, startedAt, started, tool, operation, ...(failure?.requestId && { requestId: failure.requestId }), evidenceUrl })),
+            ...(members.length > 5 && { recentLeftOut: members.length - 5 }) });
+    }
+    return visible.size ? unavailable : { meaning, targetCallMessageStatus, ...(targetReturnedEntries && { targetReturnedEntries }),
+        otherFailedCalls, byField, groups: shown };
 }
 
 // WIRE's notes that change how a reader takes the numbers. Counting rules, the legacy collection and "a completed call
@@ -1686,11 +1708,8 @@ function withFacts(groups, data, timeZone, years) {
 function groupFailures(calls, timeZone = "UTC", { years = false } = {}) {
     const groups = new Map(), elsewhere = failure => failure && !failure.message ? (failure[WORDS] ?? []).filter(word => word.text && !word.entry) : [];
     for (const call of calls) {
-        // Calls that recorded different messages, or a message and none, are never one group, even with the same status or signal: each
-        // group's message and count are its own calls'. Its HTTP status and codes are too: a group keyed by WIRE's signal never shows one
-        // call's status or code for calls that recorded another. WIRE's own reason (reasonKey) is unchanged for other uses.
-        // Calls WIRE classed as different failures, or lacks the text of for different reasons, are separate too.
-        const key = JSON.stringify([call.tool, call.operation, reasonKey(call), call.failure?.message ?? missingText(call.failure?.messageStatus), call[KIND], call.failureTitle, call.failure?.mcpError, call.httpStatus,
+        // A display group shares each of these fields, including the signal and why message text is missing.
+        const key = JSON.stringify([call.tool, call.operation, call.failure?.signal, call.failure?.message, !call.failure?.message && missingText(call.failure?.messageStatus), call[KIND], call.failureTitle, call.failure?.mcpError, call.httpStatus,
             call.failure?.codes, call.failure?.returnedStatuses?.toSorted((a, b) => a - b), elsewhere(call.failure)]);
         const group = groups.get(key) ?? { tool: call.tool, operation: call.operation,
             ...(call.failure?.signal && { signal: call.failure.signal }), codes: call.failure?.codes ?? [], ...(call.failure?.summary && { summary: call.failure.summary }),
@@ -2165,9 +2184,13 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return session.call("/api/snapshot", { timeContext: session.context, ...rest, filters: { scope: "all", ...filters } },
             "WIRE couldn't read your recorded activity.").then(kept(withNames));
     }
-    async function read(filters = {}) {
+    async function read(filters = {}, compareCall) {
         return withSession(async session => ({ origin: session.origin, build: session.build, context: session.context,
-            data: await snapshotOf(session, { filters }) }));
+            data: await snapshotOf(session, { filters, compareCall }).catch(error => {
+                // Older WIRE rejects the option. Its ordinary snapshot still supports the operation comparison.
+                if (compareCall && error.status === 400) return snapshotOf(session, { filters });
+                throw error;
+            }) }));
     }
     function calls(snapshot, scenario = null, topics = {}, promptVisible = false) {
         const evidence = index(scenario ? [scenario] : snapshot.data.scenarios);
@@ -2775,9 +2798,9 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async compareCall({ interactionId, toolCallId, days, from, to }) {
             const context = timeContext();
             const period = from || to || days ? periodFilters({ days, from, to }, { now: now(), timeZone: context.timeZone }) : {};
-            const snapshot = await read(period);
-            refuseHidden(snapshot.data, interactionId);
-            const hidden = hiddenIds(snapshot.data);
+            const snapshot = await read(period, { interactionId, toolCallId });
+            const cards = hiddenCards(), hidden = hiddenIds(snapshot.data, cards);
+            if (cards.unknown || hidden.has(interactionId)) throw new WireToolError("interaction_hidden", HIDDEN_ONE);
             const all = calls(snapshot);
             const own = all.filter(call => call.interactionId === interactionId);
             if (!own.length) throw new WireToolError("interaction_not_found", "That interaction has no Work IQ tool calls in this period.");
@@ -2786,8 +2809,6 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (!target) throw new WireToolError("call_not_found", "That tool call isn't part of the interaction.");
             const others = all.filter(call => call !== target && !hidden.has(call.interactionId));
             const sameOperation = others.filter(call => call.tool === target.tool && call.operation === target.operation).sort(newestFirst);
-            const reason = reasonKey(target);
-            const sameReason = reason ? others.filter(call => reasonKey(call) === reason).sort(newestFirst) : [];
             const byOutcome = list => list.reduce((counts, call) => ({ ...counts, [call.outcome]: (counts[call.outcome] ?? 0) + 1 }), {});
             // Counts and examples both come from visible calls only, so nothing hidden can be worked out from them.
             return {
@@ -2798,13 +2819,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
                     recentSucceeded: sameOperation.filter(call => call.outcome === "success").slice(0, 5),
                     recentFailed: sameOperation.filter(call => call.outcome === "failure").slice(0, 5),
                 },
-                sameFailureReason: reason ? {
-                    reason,
-                    count: sameReason.length,
-                    operations: groupFailures(sameReason).map(({ members: _members, ...group }) => group),
-                    recent: sameReason.slice(0, 5),
-                } : null,
-                ...withheld(anyHidden()),
+                failureComparison: visibleFailureComparison(snapshot.data, all, target, hidden),
+                ...withheld(cards.refs.size > 0),
             };
         },
 
