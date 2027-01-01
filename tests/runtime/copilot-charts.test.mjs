@@ -1255,18 +1255,18 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
         assert.equal(ready.split(bookmark).length - 1, 2, "each failure group keeps its own link to the request");
         assert.equal(ready.split("Look up the conveyor inventory.").length - 1, 1, "and the request itself is described once");
         assert.match(ready, /```chart.*100% \(2 of 2 failed calls\).*first later match completed in 50% \(1 of 2 known outcomes\)/s);
-        assert.match(ready, /can't tell whether it was tried again/i);
+        assert.match(ready, /can't tell whether there was a later match/i);
         assert.doesNotMatch(ready, /[01] of 1 failed call\b/);
     }
     rows[1].failureReading.status = 502;
     const mixed = (await read(`${ask} Show the errors for each call.`)).split(DATA_MARK)[0];
-    assert.match(mixed, /HTTP 503.*first repeat failed, and a later repeat completed\./is);
-    assert.match(mixed, /HTTP 502.*Tried again, and the first repeat completed/is);
+    assert.match(mixed, /HTTP 503.*First match: failed \(path and order unknown\); a later match completed\./is);
+    assert.match(mixed, /HTTP 502.*First match: completed \(path and order unknown\)/is);
     rows.splice(1, 1);
     rows.pop();
     const question = "Was the failed workiq-fetch call tried again? Give the reason and support ID.";
     const incident = (await read(question)).split(DATA_MARK)[0];
-    assert.match(incident, /\n\*\*Tried again, and the first repeat completed\.\*\*.*What failed:\*\* workiq-fetch.*\/register.*HTTP 503.*The equipment register/is);
+    assert.match(incident, /\n\*\*First match: completed \(path and order unknown\)\.\*\*.*What failed:\*\* workiq-fetch.*\/register.*HTTP 503.*The equipment register/is);
     assert.ok(incident.includes("RegistryBusy") && incident.includes("00000000-0000-4000-8000-000000000000"));
     assert.match(incident, /Something may already have been sent or changed\..*conveyor inventory.*Open in WIRE/si);
     assert.doesNotMatch(incident, /```chart|%|1 of 1|was retried|Next step:|check its result|Before asking again/i);
@@ -1276,11 +1276,11 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
         assert.match(measured, /100% \(1 of 1 failed call\).*```chart.*RegistryBusy/s);
     }
     rows[1].outcome = "unknown";
-    assert.match((await read(question)).split(DATA_MARK)[0], /Tried again; the first repeat's outcome wasn't recorded/i);
+    assert.match((await read(question)).split(DATA_MARK)[0], /First match: outcome unknown \(path and order unknown\)/i);
     rows.pop();
-    assert.match((await read(question)).split(DATA_MARK)[0], /Not tried again: WIRE recorded no later call/i);
+    assert.match((await read(question)).split(DATA_MARK)[0], /WIRE recorded no later call/i);
     rows[0].endpoint = null;
-    assert.match((await read(question)).split(DATA_MARK)[0], /can't tell whether it was tried again/i);
+    assert.match((await read(question)).split(DATA_MARK)[0], /can't tell whether there was a later match/i);
 });
 
 test("a past period's failed call repeated after the period ends counts as tried again, with its date, and the period's counts stay", async () => {
@@ -1313,7 +1313,7 @@ test("a past period's failed call repeated after the period ends counts as tried
     const question = "Was the failed workiq-fetch call tried again? Give the reason and support ID.";
     const incident = await ask(question);
     assert.deepEqual(reads, [["2026-12-01", "2026-12-07"], ["2026-12-08", "2026-12-16"]], "the period, then the days after it through today");
-    assert.match(incident.ready, /Tried again on Dec 10, 10:00 AM, after the period asked about, and the first repeat completed\.\*\* This counts later calls to the same tool and operation in this chat, Dec 1 to Dec 7 and after it through Dec 16;/);
+    assert.match(incident.ready, /First match on Dec 10, 10:00 AM, after the period asked about: completed \(path and order unknown\)\.\*\* This counts later calls to the same tool and operation in this chat, Dec 1 to Dec 7 and after it through Dec 16\./);
     assert.match(incident.ready, /PlanBusy.*00000000-0000-4000-8000-00000000000f/s);
     const rate = await ask("How often were failed calls repeated?");
     assert.deepEqual([rate.data.afterFailedCalls.failed, rate.data.afterFailedCalls.repeated, rate.data.afterFailedCalls.afterPeriod, rate.data.afterFailedCalls.completed], [1, 1, 1, 1],
@@ -1328,14 +1328,14 @@ test("a past period's failed call repeated after the period ends counts as tried
     assert.match(skill, /in the period, or after it through `readThrough`/);
     // A later call in another chat, or a hidden one, still isn't a repeat.
     afterRows = [row("done", "s1", "10", "success", { sourceSessionId: "other" })];
-    assert.match((await ask(question)).ready, /Not tried again: WIRE recorded no later call/);
+    assert.match((await ask(question)).ready, /WIRE recorded no later call/);
     afterRows = [row("done", "s1", "10", "success")]; hiddenRef = `card-${"d".repeat(32)}`;
-    assert.match((await ask(question)).ready, /Not tried again: WIRE recorded no later call/);
+    assert.match((await ask(question)).ready, /WIRE shows no later visible call/);
     hiddenRef = null;
     // A period running to today needs no second read, and its repeat is inside it, so no date is added.
     const today = await ask(question, { days: 30 });
     assert.equal(reads.length, 1);
-    assert.match(today.ready, /\*\*Tried again, and the first repeat completed\.\*\*/);
+    assert.match(today.ready, /\*\*First match: completed \(path and order unknown\)\.\*\*/);
     // Asked when (the model's repeatTimes), the one incident gives its repeat time inside the period too.
     assert.match((await ask(question, { days: 30, repeatTimes: true })).ready, /\*\*First match: started Dec 10, 10:00:00 AM, finish unknown \(5 days between starts\); completed\.\*\*/);
 });
@@ -2211,7 +2211,7 @@ test("one failed call reads as that call, and a question about when keeps the sh
     for (const words of ["Was the failed workiq-fetch call tried again?", "After my fetch call failed, did it try again?", "Did Copilot retry that failure?",
         "Was the failed call retried, and did it work?", "The fetch call that failed on Dec 11, was it tried again? Give its error and ID."]) {
         const text = (await ready("wire_eval_patterns", words)).split(DATA_MARK)[0];
-        assert.match(text, /\*\*Tried again, and the first repeat completed\.\*\*.*What failed:\*\* workiq-fetch \/plans \(.*HTTP 503, code PlanBusy\).*The plan store is busy.*id-0/s, words);
+        assert.match(text, /\*\*First match: completed \(path and order unknown\)\.\*\*.*What failed:\*\* workiq-fetch \/plans \(.*HTTP 503, code PlanBusy\).*The plan store is busy.*id-0/s, words);
         assert.doesNotMatch(text, /```chart|1 of 1/, words);
     }
     for (const words of ["Why did the workiq-fetch call fail?", "What went wrong with my fetch call?", "Why did it fail?", "Explain the failure.", "What caused the error?"]) {

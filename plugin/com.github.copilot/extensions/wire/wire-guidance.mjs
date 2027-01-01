@@ -1270,6 +1270,7 @@ function failedCallReading(counts, scope) {
         repeated > known && `first outcome for ${share(repeated - known, repeated)} of the confirmed matches`].filter(Boolean);
     const detail = [
         [known && `- **First matching call:** ${share(firstCompleted, known)} completed among those with a known outcome.`,
+            counts.firstMatches && `- **First match per failed call:** ${counts.firstMatches}.`,
             // "Tried again" reaches past a past period: say how many first repeats came after it, and through when WIRE read.
             counts.afterPeriod && `- **After the period:** ${share(counts.afterPeriod, repeated)} of the matched calls had their first match after it${counts.readThrough ? `, read through ${label(counts.readThrough)}` : ""}.`].filter(Boolean).join("\n"),
         gaps.length && `**Unknown:** ${gaps.join("; ")}.`,
@@ -4022,8 +4023,8 @@ function incidentAnswer(result, item, { failureScope } = {}) {
     const later = result.afterFailedCalls;
     const request = [item.request, item.evidenceUrl && `[Open in WIRE](${item.evidenceUrl})`].filter(Boolean).join(" · ");
     // Asked whether it was tried again, that answer leads; the failure it follows comes next, with its reason.
-    const lead = item.later ? [`**${item.later}**`, `This counts later calls to the same tool and operation in this chat, ${chartRange(result)}${later.readThrough ? ` and after it through ${label(later.readThrough)}` : ""}`
-        + `${later.completed ? "; a completed repeat doesn't show it returned the requested item" : ""}.`].join(" ") : null;
+    const lead = item.later ? [`**${item.later}**`, `This counts later calls to the same tool and operation in this chat, ${chartRange(result)}${later.readThrough ? ` and after it through ${label(later.readThrough)}` : ""}.`,
+        later.repeated && "A match doesn’t prove a deliberate retry or that the request succeeded."].filter(Boolean).join(" ") : null;
     const answerBlock = [
         lead,
         lead ? `**What failed:** ${operation}${status || named ? ` (${[status, named].filter(Boolean).join("; ")})` : ""}, ${when}, ${timeZoneName(result.period.timeZone)}: ${reason}` : `**${headline}** ${sentenceCase(when)}, ${timeZoneName(result.period.timeZone)}\n\n${reason}`,

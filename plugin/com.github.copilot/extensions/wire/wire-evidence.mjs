@@ -1302,12 +1302,12 @@ function visibleFacts(facts, hiding) {
     // The size WIRE gives with its sentences is for fitting them, never sent.
     const sized = facts.shown?.failures && { shown: { ...facts.shown, failures: facts.shown.failures.map(({ uncounted, ...item }) => ({ ...item, ...(Number.isSafeInteger(uncounted) && { [UNCOUNTED]: uncounted }) })) } };
     // The finished line already says when every later result is known, so only an unknown one is sent as a value.
-    if (!hiding) return !facts.failures ? facts : { ...facts, ...sized, failures: facts.failures.map(entry => {
+    if (!hiding) return !facts.failures ? facts : { ...facts, ...sized, failures: facts.failures.map(({ firstMatches, ...entry }) => {
         if (!entry.laterInChat) return entry;
         const given = Object.entries(entry.laterInChat).filter(([name, value]) => name !== "unknownResults" || value !== false);
         return { ...entry, laterInChat: Object.fromEntries(given.map(([name, value]) => [OLDER_LATER[name] ?? name, value])) };
     }) };
-    const failures = (facts.failures ?? []).map(({ laterOperationUnknown, ...entry }) => ({ ...entry, recurrence: null, laterInChat: null, arguments: null, durations: null }));
+    const failures = (facts.failures ?? []).map(({ laterOperationUnknown, firstMatches, ...entry }) => ({ ...entry, recurrence: null, laterInChat: null, arguments: null, durations: null }));
     const shown = facts.shown && { ...facts.shown, failures: (facts.shown.failures ?? []).map(item => ({ toolCallIds: item.toolCallIds, sentences: [] })) };
     return { ...facts, failures, ...(shown && { shown }),
         historyWithheld: "Some activity is hidden in WIRE, so WIRE's history counts for these tools are withheld. Use only this request's own counts." };
@@ -1851,16 +1851,29 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return match ?? own;
     }
     // One read of a period for eval patterns. Pattern ids depend only on the period, so a save can find them again.
-    async function evalRead({ days, from, to, repeatTimes = false }) {
+    async function evalRead({ days, from, to, repeatTimes = false, compareRepeats = false }) {
         const context = timeContext();
         const period = periodFilters({ days: days ?? 30, from, to }, { now: now(), timeZone: context.timeZone });
-        const snapshot = await read(period);
-        // A past period's failed calls can be tried again after it ends: read on through today for that alone.
         const today = civilDay(now(), context.timeZone);
+        const cards = compareRepeats ? hiddenCards() : null, visibility = cards && hiddenKey(cards);
+        const repeatScope = cards && !cards.unknown
+            ? { through: period.to < today ? today : period.to ?? null, hidden: [...cards.refs].sort() } : undefined;
+        const snapshot = await read(period, undefined, repeatScope);
+        // A past period's failed calls can be tried again after it ends: read on through today for that alone.
         const later = period.to && period.to < today ? await read({ from: shiftDay(period.to, 1), to: today }) : null;
-        const topics = { repeatTimes, repeatYears: repeatTimes && period.from?.slice(0, 4) !== today.slice(0, 4) };
-        const analysis = evalAnalysis({ snapshot: snapshot.data, calls: calls(snapshot, null, topics), hidden: hiddenIds(snapshot.data),
-            ...(later && { after: { snapshot: later.data, calls: calls(later, null, topics), hidden: hiddenIds(later.data), through: today } }),
+        const current = hiddenCards();
+        if (compareRepeats && (!repeatScope || visibility !== hiddenKey(current)))
+            throw new WireToolError("visibility_changed", "WIRE couldn't confirm which calls are visible. Ask again.");
+        const matches = snapshot.data.firstMatches;
+        const checked = repeatScope && matches?.version === 1 && matches.through === repeatScope.through
+            && JSON.stringify(matches.hidden) === JSON.stringify(repeatScope.hidden) && Array.isArray(matches.matches)
+            && Number.isSafeInteger(matches.revision) && matches.revision === snapshot.data.revision && matches.revision === snapshot.data.analytics?.revision
+            && (!later || later.origin === snapshot.origin && later.data.boardId === snapshot.data.boardId && later.data.revision === matches.revision
+                && later.data.analytics?.revision === matches.revision && later.context.timeZone === snapshot.context.timeZone);
+        const topics = { compareRepeats, repeatTimes, repeatYears: repeatTimes && period.from?.slice(0, 4) !== today.slice(0, 4) };
+        const analysis = evalAnalysis({ snapshot: snapshot.data, calls: calls(snapshot, null, topics), hidden: hiddenIds(snapshot.data, current),
+            ...(checked && { firstMatches: matches.matches }),
+            ...(later && { after: { snapshot: later.data, calls: calls(later, null, topics), hidden: hiddenIds(later.data, current), through: today } }),
             timeZone: snapshot.context.timeZone, locale: snapshot.context.locale, duration: readableDuration, years: yearLong(period.from, period.to),
             // Each named failure's request line, without its time (the evidence link carries it).
             request: (call, options) => {
@@ -2201,11 +2214,11 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         return session.call("/api/snapshot", { timeContext: session.context, ...rest, filters: { scope: "all", ...filters } },
             "WIRE couldn't read your recorded activity.").then(kept(withNames));
     }
-    async function read(filters = {}, compareCall) {
+    async function read(filters = {}, compareCall, repeatScope) {
         return withSession(async session => ({ origin: session.origin, build: session.build, context: session.context,
-            data: await snapshotOf(session, { filters, compareCall }).catch(error => {
+            data: await snapshotOf(session, { filters, compareCall, repeatScope }).catch(error => {
                 // Older WIRE rejects the option. Its ordinary snapshot still supports the operation comparison.
-                if (compareCall && error.status === 400) return snapshotOf(session, { filters });
+                if ((compareCall || repeatScope) && error.status === 400) return snapshotOf(session, { filters });
                 throw error;
             }) }));
     }
@@ -2220,7 +2233,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             ? (precise && Date.parse(value) % 1000 ? precise : format).format(new Date(value)) : null;
         const rows = snapshot.data.analytics?.calls ?? [];
         const names = snapshot.data.modelNames;
-        const project = row => projectCall(row, evidence, snapshot.origin, local, names, topics.repeatTimes);
+        const project = row => projectCall(row, evidence, snapshot.origin, local, names, topics.repeatTimes || topics.compareRepeats && row.outcome === "failure");
         if (!scenario) return rows.map(project);
         const results = interactionResults(scenario, snapshot.data.requestActivity, topics, promptVisible, local);
         return rows.filter(row => row.scenarioId === scenario.scenarioId).map(row => ({ ...project(row), ...results(row),
@@ -2848,7 +2861,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
         async evalPatterns({ days, from, to, tool, service, kind, details, authors, repeatTimes, retryAsked, retrySummary, incidentAsked, requestRetryAsked, clarifyRetryUnit, followUpAsked, qualityAsked, caseAftermath } = {}) {
             if (clarifyRetryUnit) return { responseType: "clarification", reply: "Ask this question before comparing counts.",
                 opening: "Should I count each failed call, or each request with at least one failed call?" };
-            const { snapshot, analysis, period } = await evalRead({ days, from, to, repeatTimes });
+            const { snapshot, analysis, period } = await evalRead({ days, from, to, repeatTimes,
+                compareRepeats: retryAsked && !requestRetryAsked && !details?.length && (!repeatTimes || incidentAsked) });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, repeatTimes: repeatTimes === true, retry: retryAsked, retrySummary, incidentAsked, requestRetryAsked,
                 followUpAsked, qualityAsked, caseAftermath, origin: snapshot.origin, rows }));

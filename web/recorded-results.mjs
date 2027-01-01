@@ -1325,6 +1325,24 @@ export function createRecordedResults({ screen = false } = {}) {
             const text = `${after}${rest}.` + (k ? startOf(k > 1) + between : "");
             out.push({ key: "later", lead: "Later in this chat", text });
         }
+        // The first match for each failure can itself have failed, even in this group.
+        // The start and finish above belong to the earliest match that completed.
+        if (out.length && entry.firstMatches?.length) {
+            const many = entry.toolCallIds.length > 1;
+            const only = !many && later?.calls === 1 && later.sameTarget && entry.firstMatches[0].outcome;
+            const comparisons = entry.firstMatches.map(({ count, outcome, path, order }) => {
+                const result = !outcome ? "unclear" : outcome === "success" ? "completed" : outcome === "failure" ? "failed" : "outcome unknown";
+                const target = path === "unknown" ? "path unknown" : path && `${path} recorded path`;
+                const start = !order ? null : order === "unknown" ? "failed call’s end unknown"
+                    : `started ${order === "at" ? "when" : order} the failed call ended`;
+                if (only) return order === "unknown" ? "WIRE doesn’t know when the failed call ended." : `It ${start}.`;
+                const detail = [target, start].filter(Boolean).join(", ");
+                return `${many ? `${count} ` : ""}${result}${detail ? ` (${detail})` : ""}`;
+            });
+            const note = only ? ` ${comparisons[0]}` : ` ${many ? "First match per failed call" : "First match"}: ${comparisons.join("; ")}.`;
+            added(note);
+            out[0].text += note;
+        }
         const args = entry.arguments;
         if (args?.completed && (args.onlyFailed.length || args.sameAsCompleted !== null)) {
             const c = args.completed;

@@ -8453,7 +8453,8 @@ export function mountEvidence(capability, createBoardTransport, theme, createRep
                 { timeZone: timeContext.timeZone, month: "short", day: "numeric" }).format(new Date(value));
             const facts = owner ? results.failureFacts(scenario.failureFacts, group.toolCallIds, { day: factDay }) : null;
             // Further counted facts, each under its own lead, only where WIRE has them.
-            const insights = owner ? results.failureInsights(scenario.failureFacts, group.toolCallIds, { day: factDay, moment: value => time.formatStart(value, timeContext) }) : [];
+            const insights = owner ? results.failureInsights(scenario.failureFacts, group.toolCallIds, { day: factDay, moment: value => time.formatStart(value, timeContext) })
+                .filter(insight => insight.key !== "later" || !hiddenCards.any()) : [];
             const factsLine = () => {
                 // Combine the two comparisons only when every other call was timed and the populations match.
                 if (owner && group.kind === "timeout" && group.toolCallIds.length === 1 && group.recurrence.failed === 1

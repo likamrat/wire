@@ -104,7 +104,7 @@ function problemOf(call, raw, fact) {
  * after the period through today (a past period only): it can only show that a failed call was tried again later in the same chat,
  * and never adds a call, pattern or count to the period.
  */
-export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, duration = ms => `${Math.round(ms / 1000)} s`, request = () => null, years = false, after = null }) {
+export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, duration = ms => `${Math.round(ms / 1000)} s`, request = () => null, years = false, after = null, firstMatches = [] }) {
     const yearOf = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric" });
     const callYears = new Set(calls.map(call => call.startedAt).filter(value => !Number.isNaN(ms(value))).map(value => yearOf.format(new Date(value))));
     // Call times name their year in a year-long period (`years`) or when the calls listed fall in more than one year.
@@ -147,6 +147,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     }
     // "Tried again" is any later repeat in the same chat, even days later: calls after a past period, visible ones only, each once.
     const afterPeriodInChat = new Map();
+    const comparisons = Map.groupBy(firstMatches, item => item?.id);
     if (after) {
         const seen = new Set(visible.map(call => `${call.interactionId}\n${call.toolCallId}`));
         const laterScenarios = new Map((after.snapshot?.scenarios ?? []).filter(scenario => !after.hidden?.has(scenario.scenarioId)).map(scenario => [scenario.scenarioId, scenario]));
@@ -156,7 +157,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             if (seen.has(key) || !laterScenarios.has(call.interactionId)) continue;
             seen.add(key);
             const chat = laterRows.get(key)?.sourceSessionId ?? laterScenarios.get(call.interactionId)?.sourceSessionId ?? null;
-            if (chat) afterPeriodInChat.set(chat, [...(afterPeriodInChat.get(chat) ?? []), { ...call, targets: laterRows.get(key)?.targets ?? [], afterPeriod: true }]);
+            if (chat) afterPeriodInChat.set(chat, [...(afterPeriodInChat.get(chat) ?? []), { ...call, rowId: laterRows.get(key)?.id, targets: laterRows.get(key)?.targets ?? [], afterPeriod: true }]);
         }
     }
 
@@ -171,7 +172,7 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
 
     // Group history starts at the first failure and may extend beyond this read. Only visible rows, in the requested period and
     // (for a past period) after it through today, can establish what followed each individual failure.
-    function afterFailedCall(call, timed) {
+    function afterFailedCall(call, timed, compare) {
         const chat = chatOf(call), start = ms(call.startedAt);
         const missingOperation = !call.operation && call.tool && !toolOnly(call.tool, call.operation);
         if (!chat || !call.tool || !Number.isFinite(start) || !(toolOnly(call.tool, call.operation) || call.operation?.startsWith("/")))
@@ -205,8 +206,18 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
             completed ||= outcome === true;
             uncertainCompletion ||= outcome === null;
         }
+        // Bind WIRE's comparison to the actual visible first row. A time, outcome or example alone isn't an identity.
+        const rowId = item => item.afterPeriod ? item.rowId : rows.get(`${item.interactionId}\n${item.toolCallId}`)?.id;
+        const id = rowId(call), given = id && comparisons.get(id), match = given?.length === 1 && given[0];
+        const verified = match && firstCall && !firstTied && firstAt < uncertainAt && call.source && call.toolCallId && firstCall.toolCallId
+            && match.scenarioId === call.interactionId && match.peerScenarioId === firstCall.interactionId
+            && match.startedAt === call.startedAt && match.peerId && match.peerId === rowId(firstCall)
+            && match.peerStartedAt === firstCall.startedAt && match.outcome === firstCall.outcome
+            && (call.operation ? ["same", "different", "unknown"].includes(match.path) : match.path === null)
+            && ["before", "after", "at", "unknown"].includes(match.order);
         return { repeated: Number.isFinite(firstAt) ? true : Number.isFinite(uncertainAt) ? null : false,
             completed: completed ? true : uncertainCompletion ? null : false, first: firstAt < uncertainAt ? first : null,
+            ...(compare && firstCall && { comparison: verified ? { path: match.path, order: match.order } : null }),
             // When the first confirmed repeat started, and whether that was after the period asked about.
             ...(firstCall && { firstRepeat: { startedAt: firstCall.startedAt, started: timed ? firstCall.started : local(firstCall.startedAt), afterPeriod: Boolean(firstCall.afterPeriod) } }),
             ...(timed && firstCall && { firstCall, firstTied, firstEnd, successCall, successTied, successEnd, successOrderUnknown: Boolean(successCall) && possibleSuccessAt <= successAt }) };
@@ -365,7 +376,17 @@ export function evalAnalysis({ snapshot, calls, hidden, timeZone, locale, durati
     // The same request's facts one by one, prompt excerpt included, for the user's own list of requests they asked again.
     const facts = call => request(call, { parts: true }) ?? null;
     const bookmark = id => byId.get(id)?.interactionBookmark;
-    return { items, visible, patterns, afterward, afterFailedCall, authorOf, shared, facts, request, bookmark, hiding: hidden.size > 0, afterThrough: after?.through ?? null };
+    return { items, visible, patterns, afterward, afterFailedCall, authorOf, shared, facts, request, bookmark, hiding: hidden.size > 0 || Boolean(after?.hidden?.size), afterThrough: after?.through ?? null };
+}
+
+function matchDescription({ comparison, first }, many) {
+    const { path, order } = comparison ?? {};
+    const result = first === true ? "completed" : first === false ? "failed" : "outcome unknown";
+    const target = path === null ? null : path === "same" ? "same recorded path" : path === "different" ? "different recorded path" : "path unknown";
+    const start = ["before", "after", "at"].includes(order) ? `started ${order === "at" ? "when" : order} the failed call ended`
+        : "failed call’s end unknown";
+    const relation = comparison ? [target, start].filter(Boolean).join(", ") : "path and order unknown";
+    return many ? `${result} (${relation})` : relation;
 }
 
 function callTotals(outcomes) {
@@ -384,20 +405,24 @@ function callTotals(outcomes) {
     // Repeats first seen after a past period (also counted in `repeated`), and one call's first repeat with its time.
     if (afterPeriod) counts.afterPeriod = afterPeriod;
     if (outcomes.length === 1 && outcomes[0].firstRepeat) counts.firstRepeat = outcomes[0].firstRepeat;
+    if (outcomes.some(item => Object.hasOwn(item, "comparison"))) {
+        const many = outcomes.length > 1;
+        const groups = Map.groupBy(outcomes.filter(item => item.repeated), item => matchDescription(item, many));
+        counts.firstMatches = [...groups].map(([label, group]) => many ? `${group.length} ${label}` : label).join("; ");
+    }
     return counts;
 }
 
-// One failed call's later activity in the user's words: "tried again" is any later call to the same tool and operation in that chat,
-// even after the period asked about, which is then said with its date.
-function singleOutcome({ repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed, firstRepeat, hiding }) {
-    if (matchUnknown) return "WIRE can't tell whether it was tried again: the chat, operation or timing it needs to match calls is missing or unclear.";
-    if (!repeated) return `Not tried again: WIRE ${hiding ? "shows no later visible" : "recorded no later"} call to the same tool and operation in this chat.`;
+function singleOutcome({ repeated, completed, matchUnknown, completionUnknown, firstCompleted, firstFailed, firstRepeat, firstMatches, hiding }) {
+    if (matchUnknown) return "WIRE can't tell whether there was a later match: the chat, operation or timing is missing or unclear.";
+    if (!repeated) return `WIRE ${hiding ? "shows no later visible" : "recorded no later"} call to the same tool and operation in this chat.`;
     // Even the short answer dates a repeat outside the period.
-    const tried = firstRepeat?.started && firstRepeat.afterPeriod ? `Tried again on ${firstRepeat.started}, after the period asked about` : "Tried again";
-    if (firstCompleted) return `${tried}, and the first repeat completed.`;
-    const first = firstFailed ? `${tried}; the first repeat failed` : `${tried}; the first repeat's outcome wasn't recorded`;
-    if (!firstFailed && completionUnknown && !completed) return `${first}.`;
-    return `${first}, and ${completed ? "a later repeat completed" : completionUnknown ? "whether a later repeat completed is unknown" : "no later repeat completed"}.`;
+    const date = firstRepeat?.started && firstRepeat.afterPeriod ? ` on ${firstRepeat.started}, after the period asked about` : "";
+    const first = firstCompleted ? "completed" : firstFailed ? "failed" : "outcome unknown";
+    const eventual = firstCompleted || !firstFailed && completionUnknown && !completed ? ""
+        : completed ? firstFailed ? "; a later match completed" : "; at least one match completed"
+        : completionUnknown ? "; later completion unknown" : "; no later match completed";
+    return `First match${date}: ${first} (${firstMatches ?? "path and order unknown"})${eventual}.`;
 }
 
 // A candidate is the same projected row across anchor scans. Only that row, never its
@@ -467,7 +492,8 @@ function breakdownLines(pattern, counts, calls, requests, origin, repeatTimes) {
         return [facts.join(", "), text].filter(Boolean).join(": ");
     }).filter(Boolean).map(line => `  - ${line}`);
     const unknownFirst = counts.repeated && !counts.firstCompleted && !counts.firstFailed;
-    const later = `  - **Later in this chat:** ${counts.failed === 1 && !(repeatTimes && unknownFirst) ? singleOutcome(counts) : `${callPatternLine(counts)}.`}`;
+    const later = `  - **Later in this chat:** ${counts.failed === 1 && !(repeatTimes && unknownFirst) ? singleOutcome(counts)
+        : `${callPatternLine(counts)}.${counts.firstMatches ? ` First matches: ${counts.firstMatches}.` : ""}`}`;
     const shownIds = new Set(), linked = new Set();
     const each = pattern.evidence.map(entry => ({ entry, call: calls.get(`${entry.interactionId}\n${entry.toolCallId}`) }))
         .sort((a, b) => String(a.call?.startedAt ?? "").localeCompare(String(b.call?.startedAt ?? ""))).map(({ entry, call }) => {
@@ -696,7 +722,7 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
     }));
     const after = analysis.afterward(items.map(item => item.call));
     const perCall = retry && !requestRetryAsked && !needsFollowUp && kind && items.length && items.every(item => item.problemClass === "failed")
-        ? items.map(item => ({ id: item.patternId, ...analysis.afterFailedCall(item.call, repeatTimes) })) : null;
+        ? items.map(item => ({ id: item.patternId, ...analysis.afterFailedCall(item.call, repeatTimes, !repeatTimes || incidentAsked && items.length === 1) })) : null;
     const eachCall = perCall && repeatTimes && timedCalls(items, perCall);
     if (incidentAsked && perCall?.length === 1) {
         const { call, kind, mcpError } = items[0];
@@ -704,7 +730,9 @@ export function evalSummary(analysis, { tool, service, kind, details, authors, r
         return { ...base, afterFailedCalls, incident: {
             tool: call.tool, operation: call.operation, kind, kindTitle: call.failureTitle ?? (kind === "unclassified" ? null : kindLabel(kind)), mcpError, httpStatus: call.httpStatus,
             ...call.failure, ...groupWords([call]), [ADVICE]: groupAdvice([call]), timing: callTiming(call), request: analysis.request(call),
-            evidenceUrl: call.evidenceUrl, later: eachCall?.[0]?.tried === "yes" ? repeatReading(eachCall[0]) : singleOutcome({ ...afterFailedCalls, hiding: analysis.hiding }),
+            evidenceUrl: call.evidenceUrl, later: eachCall?.[0]?.tried === "yes"
+                ? repeatReading(eachCall[0]) + (perCall[0].comparison ? ` First match: ${afterFailedCalls.firstMatches}.` : "")
+                : singleOutcome({ ...afterFailedCalls, hiding: analysis.hiding }),
         } };
     }
     const byPattern = perCall && Map.groupBy(perCall, item => item.id);

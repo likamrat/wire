@@ -289,6 +289,12 @@ For a request with failed calls, the reader shows:
     call it kept, and none that started after the last failure completed, the
     line says so. If the line says there was no later call, WIRE kept none.
     There may be calls it didn't read.
+
+    **First match** compares each failed call with the first later call to
+    that operation, even if it also failed. In a group, two failures can
+    share a first match. The times above it describe the earliest start
+    among matches that completed. The reader leaves out **Later in this
+    chat** while any interaction is hidden.
   - **Arguments**: how the failed call's argument and field names compare with
     the completed calls to the same operation that WIRE kept. Values are never
     compared. For example: "None of the 10 completed workiq-fetch calls to
@@ -1076,8 +1082,19 @@ details, tied or missing start times and unrecorded outcomes can leave gaps.
 The chart counts only confirmed matches. If WIRE can't verify any matches
 or their outcomes, you may see an explanation instead of a chart.
 
-A later call doesn't prove anyone intended to retry. A completed call can
-still return an error for one item.
+The same operation can use a different path. For example, two calls can
+ask for messages from different chats. For the first match, WIRE compares
+the recorded paths without their query strings. It can't compare a missing
+path, a template or a batch with several different paths.
+
+WIRE also checks whether that match started before, at or after the failed
+call's recorded end. Calls can overlap. If the end is missing, WIRE doesn't
+calculate it from the duration. If it can't identify one first match, it
+leaves both comparisons unknown.
+
+Even the same path doesn't prove the calls concerned the same item or
+that anyone intended to retry. A completed call can still return an error
+for one item. It doesn't tell you whether the request succeeded.
 
 Ask the WIRE agent when failed calls ran again. The gap runs from the
 failed call's start to the start of the first confirmed match. Check that
