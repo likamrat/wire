@@ -15,7 +15,7 @@ import { replaceEvidence } from "../../lib/store.mjs";
 import { createCollectionStatus } from "../../lib/collection-status.mjs";
 import { calendarWeek, createWireEvidence, outcomesNotTrend, successOverTime } from "../../plugin/com.github.copilot/extensions/wire/wire-evidence.mjs";
 import { askedAbout, createCompletionGuard } from "../../plugin/com.github.copilot/extensions/wire/wire-completion.mjs";
-import { closingOf, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
+import { closingOf, DATA_MARK, resultData, toolResult } from "../../plugin/com.github.copilot/extensions/wire/wire-guidance.mjs";
 import { keptWords } from "../../plugin/com.github.copilot/extensions/wire/wire-entry-errors.mjs";
 import { collectFindings } from "../../plugin/skills/wire-findings-deck/deck/collect.mjs";
 import { loadAssets, renderDeck } from "../../plugin/skills/wire-findings-deck/deck/render.mjs";
@@ -504,7 +504,7 @@ const laterLines = read => Object.fromEntries([["reader", laterOnCard(read)], ..
 const everyPlace = text => ({ reader: text, byCard: text, byDate: text });
 
 // Exercise the short answer against WIRE's actual date-filtered snapshots, not a list of example peers.
-async function shortMatches(t, requests, { hide = [], change = () => {}, older = false } = {}) {
+async function shortMatches(t, requests, { hide = [], change = () => {}, older = false, words = "Was the failed fetch tried again? Did it work?", asked = ["retry", "calls"], repeatTimes } = {}) {
     const { context } = await privateFixture(t, requests.map((calls, index) => chat(`r${index}`, "invented", calls)));
     const timeContext = { timeZone: "UTC", locale: "en-US" };
     const snapshot = await currentStatePayload(context, undefined, { timeContext });
@@ -520,8 +520,7 @@ async function shortMatches(t, requests, { hide = [], change = () => {}, older =
             change(data, input);
             return Response.json(data);
         } });
-    const words = "Was the failed fetch tried again? Did it work?";
-    const input = calendarWeek("wire_eval_patterns", { from: "2026-12-20", to: "2026-12-20", tool: "workiq-fetch", asked: ["retry", "calls"] }, words, source);
+    const input = calendarWeek("wire_eval_patterns", { from: "2026-12-20", to: "2026-12-20", tool: "workiq-fetch", asked, repeatTimes }, words, source);
     const { textResultForLlm, guided } = await toolResult("wire_eval_patterns", input, () => source.evalPatterns(input));
     assert.ok(Buffer.byteLength(textResultForLlm) <= 18000);
     assert.doesNotMatch(textResultForLlm, /opaque-|query-literal|start-fetch-|fetch-\d+|call:\[/);
@@ -529,7 +528,7 @@ async function shortMatches(t, requests, { hide = [], change = () => {}, older =
     assert.ok(answer && textResultForLlm.includes(answer));
     const facts = snapshot.scenarios.find(record => record.scenarioId === "r0").failureFacts;
     const card = createRecordedResults({ screen: true }).failureInsights(facts, facts.failures[0].toolCallIds).find(item => item.key === "later");
-    return { answer, card: card?.text, counts: guided.afterFailedCalls };
+    return { answer, card: card?.text, counts: guided.afterFailedCalls, ready: textResultForLlm.split(DATA_MARK)[0], closing: closingOf("wire_eval_patterns", guided, input) };
 }
 
 const messagesAt = (start, id, error, end) => attempt("fetch", start, error, {
@@ -580,6 +579,7 @@ test("short repeat evidence uses the visible first peer through today and withho
     for (const read of [
         await shortMatches(t, [[first], [done], [peer]]),
         await shortMatches(t, [[first], [done]], { change: data => { if (data.firstMatches) data.firstMatches.matches[0].peerId = "other"; } }),
+        await shortMatches(t, [[first], [done]], { change: data => { if (data.firstMatches) data.firstMatches.from = "2026-12-19"; } }),
         await shortMatches(t, [[first], [done]], { change: (data, input) => { if (input.filters.from === "2026-12-21") data.revision++; } }),
         await shortMatches(t, [[first], [done]], { older: true }),
         await shortMatches(t, [[first], [done]], { change: data => { delete data.firstMatches; } }),
@@ -597,6 +597,98 @@ test("short repeat evidence only compares against a usable recorded end, never a
             assert.match(text, /different recorded path, failed call.s end unknown/);
             assert.doesNotMatch(text, /started (before|after|when) the failed call ended|ended Dec 20/);
         }
+    }
+});
+
+test("scoped first match: an undated possibility clouds the first, never adds a match or leaks through hidden aliases", async t => {
+    const failed = messagesAt(0, "opaque-a", slow, 12), done = messagesAt(86400, "opaque-b");
+    const undated = { ...messagesAt(4, "opaque-a"), startedAt: "2026-12-20T18:00:04" };
+    const read = await shortMatches(t, [[failed], [undated], [done]]);
+    assert.match(read.card, /First match: unclear/);
+    for (const text of [read.answer, read.closing]) {
+        assert.doesNotMatch(text, /different recorded path|started after the failed call ended|First match .*: completed/);
+        assert.match(text, /unclear|outcome unknown/);
+        assert.match(text, /Dec 21.*match completed/);
+    }
+    const only = await shortMatches(t, [[failed], [undated], [messagesAt(5 * 86400, "opaque-a")]]);
+    assert.match(only.answer, /can't tell whether there was a later match/);
+    const unrelated = { ...attempt("fetch", 8), startedAt: null };
+    const visible = await shortMatches(t, [[failed], [unrelated], [unrelated, undated], [done]], { hide: ["r1"] });
+    assert.match(visible.answer, /different recorded path, started after/);
+    const other = await shortMatches(t, [[failed], [unrelated], [done]]);
+    assert.match(other.answer, /different recorded path, started after/);
+    const grouped = await shortMatches(t, [[failed], [undated], [done]], { asked: ["retry", "rates"] });
+    assert.deepEqual([grouped.counts.failed, grouped.counts.repeated, grouped.counts.completed, grouped.counts.firstCompleted], [1, 1, 1, 0]);
+    assert.match(grouped.answer, /first confirmed match after it/);
+    assert.match(grouped.closing, /first later match.s outcome is unknown/);
+});
+
+test("scoped first match: a known first with no result is distinct from a tie and from the next completion", async t => {
+    const failed = messagesAt(0, "opaque-a", slow, 12), done = messagesAt(18, "opaque-a");
+    const unknown = { ...messagesAt(10, "opaque-b"), toolSucceeded: null, reportedOutcome: "unknown", completionEventId: null };
+    const known = await shortMatches(t, [[failed], [unknown], [done]]);
+    for (const text of [known.answer, known.closing]) assert.match(text, /First match: outcome unknown \(different recorded path, started before the failed call ended\); at least one match completed/);
+    const tied = await shortMatches(t, [[failed], [unknown], [{ ...done, startedAt: unknown.startedAt }]]);
+    for (const text of [tied.answer, tied.closing]) assert.match(text, /First match unclear \(path and order unknown\); at least one match completed/);
+});
+
+test("scoped first match: aliases qualify the path and end independently, without changing operation counts", async t => {
+    const failed = messagesAt(0, "opaque-a", slow, 12), done = messagesAt(14, "opaque-a"), other = messagesAt(14, "opaque-b");
+    const early = { ...other, toolCallId: null };
+    for (const copies of [[done, other], [other, done], [done, early], [done, { ...early, requestArgs: {}, requestedApiPath: null }]]) {
+        const read = await shortMatches(t, [[failed], ...copies.map(peer => [peer])]);
+        for (const text of [read.card, read.answer, read.closing]) {
+            assert.match(text, /completed \(path unknown, started after/);
+            assert.doesNotMatch(text, /(?:same|different) (?:recorded )?path/);
+        }
+    }
+    const alternate = messagesAt(0, "opaque-b", slow, 16);
+    const clash = await shortMatches(t, [[failed], [alternate], [done]]);
+    for (const text of [clash.card, clash.answer, clash.closing]) {
+        assert.match(text, /path unknown, failed call.s end unknown/);
+        assert.doesNotMatch(text, /ended Dec 20|on the same path/);
+    }
+    const ambiguous = await shortMatches(t, [[failed], [done], [{ ...done, startEventId: "another-start" }]]);
+    for (const text of [ambiguous.card, ambiguous.answer]) assert.doesNotMatch(text, /same (?:recorded )?path|started after/);
+    const hidden = await shortMatches(t, [[failed], [done], [early]], { hide: ["r2"] });
+    assert.match(hidden.answer, /same recorded path, started after/);
+    const agreed = await shortMatches(t, [[failed], [{ ...failed, toolCallId: null }], [done], [{ ...done, toolCallId: null }]]);
+    assert.match(agreed.answer, /same recorded path, started after/);
+    const summary = await shortMatches(t, [[failed], [{ ...failed, toolCallId: null }], [done], [other]], { words: "How often were failed fetch calls repeated?", asked: ["retry", "rates"] });
+    assert.deepEqual([summary.counts.failed, summary.counts.repeated, summary.counts.completed], [1, 1, 1]);
+    assert.match(summary.answer, /path unknown, started after/);
+});
+
+test("scoped first match: extra details must not displace 16 support IDs, requests, links or the lookup caution", async t => {
+    const ids = Array.from({ length: 16 }, (_, i) => `${String(i).padStart(8, "0")}-0000-4000-8000-000000000000`);
+    const requests = ids.map((id, i) => {
+        const failed = messagesAt(i * 10, `opaque-${i % 2}`, { code: `InventedCode${Math.floor(i / 2)}`, message: `Invented lookup failure ${i}. Paused.` }, i * 10 + (i % 3) + 4);
+        failed.failureEvidence.diagnostic.requestId = id;
+        return [failed, messagesAt(i * 10 + 5, "opaque-0")];
+    });
+    const { ready } = await shortMatches(t, requests, { words: "Which failed fetch calls were repeated? Include errors and support IDs." });
+    assert.deepEqual(ids.filter(id => !ready.includes(id)), []);
+    assert.equal(new Set(ready.match(/\[Open in WIRE\]\([^)]+\)/g)).size, ids.length);
+    assert.ok(ready.includes(LOOKUP_ONLY));
+    assert.doesNotMatch(ready, /more not listed here/);
+});
+
+test("scoped first match: a timed breakdown keeps both pairs of recorded boundaries without an unasked comparison", async t => {
+    const requests = [0, 20].map(start => [messagesAt(start, "opaque-a", { code: `InventedCode${start}`, message: "Invented error." }, start + 3),
+        messagesAt(start + 5, "opaque-b", null, start + 8)]);
+    const read = await shortMatches(t, requests, { words: "Which failed calls were tried again, and when? Include each error.", repeatTimes: true });
+    assert.doesNotMatch(read.ready, /path and order unknown|first match per failed call/i);
+    for (const second of ["00", "03", "05", "08", "20", "23", "25", "28"]) assert.ok(read.ready.includes(`6:00:${second}`));
+});
+
+test("scoped first match: an impossible end never rolls forward; valid offsets and old-host dates remain", async t => {
+    const failed = messagesAt(0, "opaque-a", slow), done = messagesAt(14, "opaque-b");
+    for (const older of [false, true]) {
+        const invalid = await shortMatches(t, [[{ ...failed, completedAt: "2027-02-29T18:00:13Z" }], [done]], { older });
+        for (const text of [invalid.answer, invalid.closing]) assert.doesNotMatch(text, /Mar(ch)? 1|ended (?:Feb|Dec)/);
+        const valid = await shortMatches(t, [[{ ...failed, completedAt: "2026-12-21T01:00:13+07:00" }], [done]], { older });
+        assert.match(valid.answer, /ended Dec 20, 6:00:13/);
+        assert.match(valid.answer, older ? /completed \(path and order unknown\)/ : /different recorded path, started after/);
     }
 });
 

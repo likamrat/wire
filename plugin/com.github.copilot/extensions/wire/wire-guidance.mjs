@@ -1272,7 +1272,7 @@ function failedCallReading(counts, scope) {
         [known && `- **First matching call:** ${share(firstCompleted, known)} completed among those with a known outcome.`,
             counts.firstMatches && `- **First match per failed call:** ${counts.firstMatches}.`,
             // "Tried again" reaches past a past period: say how many first repeats came after it, and through when WIRE read.
-            counts.afterPeriod && `- **After the period:** ${share(counts.afterPeriod, repeated)} of the matched calls had their first match after it${counts.readThrough ? `, read through ${label(counts.readThrough)}` : ""}.`].filter(Boolean).join("\n"),
+            counts.afterPeriod && `- **After the period:** ${share(counts.afterPeriod, repeated)} of the matched calls had their first ${counts.unclearAfterPeriod ? "confirmed " : ""}match after it${counts.readThrough ? `, read through ${label(counts.readThrough)}` : ""}.`].filter(Boolean).join("\n"),
         gaps.length && `**Unknown:** ${gaps.join("; ")}.`,
         repeated && "A repeat isn't necessarily the next thing that happened, or deliberate. Completion doesn't prove the requested item succeeded.",
     ].filter(Boolean).join("\n\n");
@@ -2723,6 +2723,12 @@ async function unsettled(tool, input, run, { note = null } = {}) {
         if (tool === "wire_query" && facts?.[allOutcomes] && !fitsWhole(tool, input, guided, note)) {
             facts = { ...facts, [allOutcomes]: undefined };
             guided = prepare(facts);
+        }
+        // In a requested breakdown the support IDs, request links and repeat
+        // caution take precedence over the optional path and order summary.
+        if (tool === "wire_eval_patterns" && facts?.retryLines && facts.afterFailedCalls?.firstMatches && !fitsWhole(tool, input, guided, note)) {
+            const { firstMatches, ...counts } = facts.afterFailedCalls;
+            guided = prepare({ ...facts, afterFailedCalls: counts });
         }
         const result = preparedResult(tool, input, guided, note);
         const over = answer => Buffer.byteLength(answer.textResultForLlm) > RESULT_LIMIT;

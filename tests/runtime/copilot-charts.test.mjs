@@ -1260,8 +1260,8 @@ test("later-call frequency shows the measures and underlying failures; diagnosis
     }
     rows[1].failureReading.status = 502;
     const mixed = (await read(`${ask} Show the errors for each call.`)).split(DATA_MARK)[0];
-    assert.match(mixed, /HTTP 503.*First match: failed \(path and order unknown\); a later match completed\./is);
-    assert.match(mixed, /HTTP 502.*First match: completed \(path and order unknown\)/is);
+    assert.match(mixed, /HTTP 503.*First match: failed; a later match completed\./is);
+    assert.match(mixed, /HTTP 502.*First match: completed\./is);
     rows.splice(1, 1);
     rows.pop();
     const question = "Was the failed workiq-fetch call tried again? Give the reason and support ID.";

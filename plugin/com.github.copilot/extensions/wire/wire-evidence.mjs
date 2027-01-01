@@ -716,24 +716,34 @@ function requestedPaths(targets) {
     return [...shown, rest.length && `${n(rest.length, shown.length ? "more path" : "path")} (${n(sum(rest), "target")})${shown.length ? "" : " too long to list"}`, unusable && `${n(unusable, "target")} with no usable path`].filter(Boolean).join("; ");
 }
 
+// Older hosts don't qualify the failed call's end. Check its written date
+// before applying the offset: Date.parse alone turns Feb 29 into March 1.
+function comparisonEnd(value) {
+    if (!Number.isFinite(eventTime(value)) || !/^\d{4}-\d\d-\d\dT(?:[01]\d|2[0-3]):\d\d:\d\d(?:\.\d{1,9})?(?:Z|[+-]\d\d:\d\d)$/.test(value)) return null;
+    const day = value.slice(0, 10);
+    return day >= "0001-01-01" && day <= "9998-12-31" && shiftDay(day, 0) === day ? value : null;
+}
+
 // `started` is the call's start in WIRE's time zone, so answers use the same clock as the card.
-function projectCall(row, evidence, origin, local = () => null, names = {}, repeatTimes = false) {
+function projectCall(row, evidence, origin, local = () => null, names = {}, repeatTimes = false, comparison) {
     const scenario = evidence.byId.get(row.scenarioId);
     const call = row.toolCallId && (!row.sourceSessionId || !scenario?.sourceSessionId || row.sourceSessionId === scenario.sourceSessionId)
         ? evidence.calls.get(`${row.scenarioId}\n${row.toolCallId}`) : null;
     // A repeat's end must come from the same recorded call, never start plus duration.
-    const recordedEnd = repeatTimes
+    const recordedEnd = repeatTimes || comparison
         ? call && (!call.tool || call.tool === row.tool) && (!call.startedAt || eventTime(call.startedAt) === eventTime(row.startedAt))
             && (!row.startedAt || eventTime(call.completedAt) >= eventTime(row.startedAt))
         : row.outcome === "failure";
-    const ended = recordedEnd && local(call?.completedAt);
+    const completedAt = comparison ? comparisonEnd(call?.completedAt) : call?.completedAt;
+    const match = comparison?.(row);
+    const ended = recordedEnd && (!match || eventTime(match.end) === eventTime(completedAt)) && local(completedAt);
     const result = call?.resultEvidence;
     return {
         interactionId: row.scenarioId,
         toolCallId: row.toolCallId ?? null,
         startedAt: row.startedAt ?? null,
         started: local(row.startedAt),
-        ...(ended && { completedAt: call.completedAt, ended }),
+        ...(ended && { completedAt, ended }),
         durationMs: row.durationMs ?? null,
         ...(Number.isFinite(row.durationMs) && { duration: readableDuration(row.durationMs) }),
         tool: row.tool ?? null,
@@ -1866,13 +1876,20 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             throw new WireToolError("visibility_changed", "WIRE couldn't confirm which calls are visible. Ask again.");
         const matches = snapshot.data.firstMatches;
         const checked = repeatScope && matches?.version === 1 && matches.through === repeatScope.through
+            && matches.from === period.from && matches.to === period.to && matches.timeZone === snapshot.context.timeZone
             && JSON.stringify(matches.hidden) === JSON.stringify(repeatScope.hidden) && Array.isArray(matches.matches)
             && Number.isSafeInteger(matches.revision) && matches.revision === snapshot.data.revision && matches.revision === snapshot.data.analytics?.revision
             && (!later || later.origin === snapshot.origin && later.data.boardId === snapshot.data.boardId && later.data.revision === matches.revision
                 && later.data.analytics?.revision === matches.revision && later.context.timeZone === snapshot.context.timeZone);
-        const topics = { compareRepeats, repeatTimes, repeatYears: repeatTimes && period.from?.slice(0, 4) !== today.slice(0, 4) };
+        const byId = checked && Array.isArray(matches.unresolved) && Map.groupBy([...matches.matches, ...matches.unresolved], item => item?.id);
+        const comparison = compareRepeats ? row => {
+            const given = row?.id && byId && byId.get(row.id);
+            const match = given?.length === 1 && given[0];
+            return match && match.scenarioId === row.scenarioId && match.startedAt === row.startedAt ? match : null;
+        } : undefined;
+        const topics = { comparison, repeatTimes, repeatYears: repeatTimes && period.from?.slice(0, 4) !== today.slice(0, 4) };
         const analysis = evalAnalysis({ snapshot: snapshot.data, calls: calls(snapshot, null, topics), hidden: hiddenIds(snapshot.data, current),
-            ...(checked && { firstMatches: matches.matches }),
+            comparison,
             ...(later && { after: { snapshot: later.data, calls: calls(later, null, topics), hidden: hiddenIds(later.data, current), through: today } }),
             timeZone: snapshot.context.timeZone, locale: snapshot.context.locale, duration: readableDuration, years: yearLong(period.from, period.to),
             // Each named failure's request line, without its time (the evidence link carries it).
@@ -2233,7 +2250,8 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             ? (precise && Date.parse(value) % 1000 ? precise : format).format(new Date(value)) : null;
         const rows = snapshot.data.analytics?.calls ?? [];
         const names = snapshot.data.modelNames;
-        const project = row => projectCall(row, evidence, snapshot.origin, local, names, topics.repeatTimes || topics.compareRepeats && row.outcome === "failure");
+        const project = row => projectCall(row, evidence, snapshot.origin, local, names, topics.repeatTimes,
+            row.outcome === "failure" ? topics.comparison : undefined);
         if (!scenario) return rows.map(project);
         const results = interactionResults(scenario, snapshot.data.requestActivity, topics, promptVisible, local);
         return rows.filter(row => row.scenarioId === scenario.scenarioId).map(row => ({ ...project(row), ...results(row),
@@ -2862,7 +2880,7 @@ export function createWireEvidence({ findWire, fetchImpl = fetch, timeContext = 
             if (clarifyRetryUnit) return { responseType: "clarification", reply: "Ask this question before comparing counts.",
                 opening: "Should I count each failed call, or each request with at least one failed call?" };
             const { snapshot, analysis, period } = await evalRead({ days, from, to, repeatTimes,
-                compareRepeats: retryAsked && !requestRetryAsked && !details?.length && (!repeatTimes || incidentAsked) });
+                compareRepeats: retryAsked && !requestRetryAsked && !details?.length && !repeatTimes && (retrySummary || incidentAsked) });
             const scope = { ...period, ...(tool && { tools: [tool] }), ...(service && { workloads: [service] }) };
             const summary = fitted(rows => evalSummary(analysis, { tool, service, kind, details, authors, repeatTimes: repeatTimes === true, retry: retryAsked, retrySummary, incidentAsked, requestRetryAsked,
                 followUpAsked, qualityAsked, caseAftermath, origin: snapshot.origin, rows }));
