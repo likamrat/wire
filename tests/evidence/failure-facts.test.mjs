@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { buildFailureComparison, buildFailureFacts, shownFailureFacts } from "../../lib/failure-facts.mjs";
+import { buildFailureComparison, buildFailureFacts, scopedFirstMatches, shownFailureFacts } from "../../lib/failure-facts.mjs";
 import { buildActivityAnalytics } from "../../lib/activity-analytics.mjs";
 import { validateAnalyticsInput } from "../../lib/analytics-input.mjs";
 import { createRecordedResults } from "../../web/recorded-results.mjs";
@@ -632,16 +632,75 @@ test("scoped first match: a known first with no result is distinct from a tie an
     for (const text of [tied.answer, tied.closing]) assert.match(text, /First match unclear \(path and order unknown\); at least one match completed/);
 });
 
+const earlySnapshot = { isLegacy: true, evidenceLayer: "legacy-snapshot", sourceHost: "copilot-app-chat" };
+const idOnly = ({ tool, toolCallId }) => ({ tool, toolCallId });
+
+test("scoped first match: an incomplete early copy of either call leaves the recorded path, finish and order intact", () => {
+    const failed = messagesAt(0, "opaque-a", slow, 12), done = messagesAt(14, "opaque-a", null, 16);
+    const read = (extra = [], hidden = []) => {
+        const records = [request("first", [failed]), request("later", [done]), ...extra];
+        const copies = new Map(), { rows } = buildActivityAnalytics(records, { layer: "tool", filters: { scope: "all" }, copies });
+        const facts = buildFailureFacts(records).get("first");
+        const card = createRecordedResults({ screen: true }).failureInsights(facts, [failed.toolCallId], { moment: value => value })[0].text;
+        return { card, ...scopedFirstMatches(rows, rows, records, [], hidden, copies) };
+    };
+    const control = read(), [match] = control.matches;
+    assert.match(control.card, /completed, on the same path.*finished .*18:00:16.*started after the failed call ended/);
+    assert.deepEqual([match.end, match.outcome, match.path, match.order], [failed.completedAt, "success", "same", "after"]);
+    for (const call of [failed, done]) for (const copy of [idOnly(call), { ...call, toolCallId: null, completedAt: null },
+        { ...call, toolCallId: null, requestArgs: {}, requestedApiPath: null }])
+        assert.deepEqual(read([{ ...request("early", [copy]), ...earlySnapshot }]), control);
+    const hidden = { ...request("early", [messagesAt(8, "opaque-b"), { ...idOnly(failed), completedAt: done.completedAt },
+        { ...idOnly(done), requestedApiPath: "/chats/opaque-b/messages" }]), ...earlySnapshot, cardVisibilityRef: "hidden" };
+    assert.equal(read([hidden]).matches[0].peerScenarioId, "early");
+    assert.deepEqual(read([hidden], ["hidden"]).matches, control.matches);
+});
+
+test("an early copy neither erases group timing nor supplies a missing finish, in either record order", () => {
+    const calls = [messagesAt(0, "opaque-a", slow, 12), messagesAt(14, "opaque-a", slow, 16), messagesAt(18, "opaque-a", null, 20)];
+    const group = records => buildFailureFacts(records).get("full").failures[0];
+    const full = request("full", calls), early = { ...request("early", calls.map(idOnly)), ...earlySnapshot };
+    const control = group([full]);
+    assert.equal(control.laterInChat.startedAfterFailure, 1);
+    for (const records of [[early, full], [full, early]]) {
+        const entry = group(records);
+        assert.deepEqual(entry.laterInChat, control.laterInChat);
+        assert.deepEqual(entry.firstMatches, control.firstMatches);
+    }
+    const missing = group([{ ...full, toolCalls: calls.map(call => ({ ...call, completedAt: null })) }, { ...early, toolCalls: calls }]);
+    assert.equal(missing.laterInChat.startedAfterFailure, undefined);
+    assert.equal(missing.laterInChat.runSpan, undefined);
+    assert.deepEqual(missing.firstMatches.map(match => match.order), ["unknown", "unknown"]);
+});
+
+test("an early copy without a start can still dispute the path or end it does record", () => {
+    const failed = messagesAt(0, "opaque-a", slow, 12), done = messagesAt(14, "opaque-a", null, 16);
+    const read = (...copies) => buildFailureFacts([request("full", [failed, done]), { ...request("early", copies), ...earlySnapshot }]).get("full").failures[0];
+    for (const path of [{ requestedApiPath: "/chats/opaque-b/messages" }, { requestedApiPath: "invalid" },
+        { requestedApiPath: "/chats/{id}/messages" }, { requestArgs: { entityUrls: [done.requestedApiPath, "/chats/opaque-b/messages"] } }]) {
+        const entry = read({ ...idOnly(done), ...path });
+        assert.deepEqual(entry.firstMatches, [{ count: 1, outcome: "success", path: "unknown", order: "after" }]);
+        assert.equal(entry.laterInChat.sameTarget, null);
+        assert.equal(entry.laterInChat.runSpan, `${done.startedAt}/${done.completedAt}`);
+    }
+    const disputed = read({ ...idOnly(failed), completedAt: done.completedAt }, { ...idOnly(done), completedAt: "invalid" });
+    assert.deepEqual(disputed.firstMatches, [{ count: 1, outcome: "success", path: "same", order: "unknown" }]);
+    assert.equal(disputed.laterInChat.runSpan, undefined);
+    for (const startedAt of [failed.startedAt, "invalid"]) assert.equal(read({ ...idOnly(done), startedAt }).firstMatches[0].outcome, undefined);
+});
+
 test("scoped first match: aliases qualify the path and end independently, without changing operation counts", async t => {
     const failed = messagesAt(0, "opaque-a", slow, 12), done = messagesAt(14, "opaque-a"), other = messagesAt(14, "opaque-b");
     const early = { ...other, toolCallId: null };
-    for (const copies of [[done, other], [other, done], [done, early], [done, { ...early, requestArgs: {}, requestedApiPath: null }]]) {
+    for (const copies of [[done, other], [other, done], [done, early]]) {
         const read = await shortMatches(t, [[failed], ...copies.map(peer => [peer])]);
         for (const text of [read.card, read.answer, read.closing]) {
             assert.match(text, /completed \(path unknown, started after/);
             assert.doesNotMatch(text, /(?:same|different) (?:recorded )?path/);
         }
     }
+    const silent = await shortMatches(t, [[failed], [done], [{ ...early, requestArgs: {}, requestedApiPath: null }]]);
+    for (const text of [silent.card, silent.answer, silent.closing]) assert.match(text, /same (?:recorded )?path.*started after/);
     const alternate = messagesAt(0, "opaque-b", slow, 16);
     const clash = await shortMatches(t, [[failed], [alternate], [done]]);
     for (const text of [clash.card, clash.answer, clash.closing]) {
